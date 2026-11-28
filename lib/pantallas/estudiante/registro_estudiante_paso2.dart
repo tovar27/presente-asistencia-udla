@@ -1,10 +1,10 @@
-import 'package:flutter/material.dart';
-
 import 'dart:async';
 
+import 'package:flutter/material.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 
+import '../../servicios/preferencias_sesion.dart';
 import 'navegacion_estudiante.dart';
 
 class RegistroEstudiantePaso2 extends StatefulWidget {
@@ -20,9 +20,11 @@ class RegistroEstudiantePaso2 extends StatefulWidget {
 class _EstadoRegistroEstudiantePaso2 extends State<RegistroEstudiantePaso2> {
   static const Color _colorEstudiante = Color(0xFFB02A37);
 
-  Timer? _temporizador;
+  Timer? _temporizadorVerificacion;
+  Timer? _temporizadorReenvio;
   bool _correoVerificado = false;
   bool _estaVerificando = false;
+  bool _sondeoEnCurso = false;
   int _segundosRestantesReenvio = 60;
   bool _puedeReenviar = false;
 
@@ -31,25 +33,28 @@ class _EstadoRegistroEstudiantePaso2 extends State<RegistroEstudiantePaso2> {
     super.initState();
     _iniciarTemporizadorReenvio();
 
-    // Revisa en segundo plano si el estudiante ya hizo clic en el enlace
-    _temporizador = Timer.periodic(const Duration(seconds: 3), (timer) {
-      _comprobarVerificacionCorreo();
-    });
+    // Sondea cada 3 segundos el estado de emailVerified en Firebase Auth.
+    _temporizadorVerificacion = Timer.periodic(
+      const Duration(seconds: 3),
+      (_) => _comprobarVerificacionCorreo(),
+    );
   }
 
   @override
   void dispose() {
-    _temporizador?.cancel();
+    _temporizadorVerificacion?.cancel();
+    _temporizadorReenvio?.cancel();
     super.dispose();
   }
 
   void _iniciarTemporizadorReenvio() {
+    _temporizadorReenvio?.cancel();
     setState(() {
       _segundosRestantesReenvio = 60;
       _puedeReenviar = false;
     });
 
-    Timer.periodic(const Duration(seconds: 1), (timer) {
+    _temporizadorReenvio = Timer.periodic(const Duration(seconds: 1), (timer) {
       if (!mounted) {
         timer.cancel();
         return;
@@ -63,31 +68,34 @@ class _EstadoRegistroEstudiantePaso2 extends State<RegistroEstudiantePaso2> {
     });
   }
 
+  /// Evita llamadas simultáneas a reload() entre el temporizador y el botón manual.
   Future<void> _comprobarVerificacionCorreo() async {
-    User? usuarioActual = FirebaseAuth.instance.currentUser;
-    if (usuarioActual != null) {
+    if (_sondeoEnCurso || _correoVerificado) return;
+    _sondeoEnCurso = true;
+
+    try {
+      User? usuarioActual = FirebaseAuth.instance.currentUser;
+      if (usuarioActual == null) return;
+
       await usuarioActual.reload();
       usuarioActual = FirebaseAuth.instance.currentUser;
 
       if (usuarioActual != null && usuarioActual.emailVerified) {
-        _temporizador?.cancel();
+        _temporizadorVerificacion?.cancel();
+        _temporizadorReenvio?.cancel();
 
         if (!mounted) return;
-
         setState(() {
           _correoVerificado = true;
           _estaVerificando = true;
         });
 
-        // Activa al usuario en la base de datos
-        try {
-          await FirebaseFirestore.instance
-              .collection('usuarios')
-              .doc(usuarioActual.uid)
-              .update({'estado': 'activo'});
-        } catch (e) {
-          debugPrint('Error actualizando estado: $e');
-        }
+        await FirebaseFirestore.instance
+            .collection('usuarios')
+            .doc(usuarioActual.uid)
+            .update({'estado': 'activo'});
+
+        await PreferenciasSesion.guardarRecordarSesion(true);
 
         if (!mounted) return;
         ScaffoldMessenger.of(context).showSnackBar(
@@ -97,41 +105,45 @@ class _EstadoRegistroEstudiantePaso2 extends State<RegistroEstudiantePaso2> {
           ),
         );
 
-        // Envía al estudiante al Home
         Navigator.pushAndRemoveUntil(
           context,
           MaterialPageRoute(builder: (context) => const NavegacionEstudiante()),
           (ruta) => false,
         );
       }
+    } catch (e) {
+      debugPrint('Error verificando estado de cuenta: $e');
+    } finally {
+      _sondeoEnCurso = false;
     }
   }
 
   Future<void> _reenviarEnlace() async {
-    if (_puedeReenviar) {
-      User? usuarioActual = FirebaseAuth.instance.currentUser;
-      if (usuarioActual != null) {
-        try {
-          await usuarioActual.sendEmailVerification();
-          _iniciarTemporizadorReenvio();
-          if (mounted) {
-            ScaffoldMessenger.of(context).showSnackBar(
-              const SnackBar(
-                content: Text('Nuevo enlace enviado al correo.'),
-                backgroundColor: _colorEstudiante,
-              ),
-            );
-          }
-        } catch (e) {
-          if (mounted) {
-            ScaffoldMessenger.of(context).showSnackBar(
-              const SnackBar(
-                content: Text('Intenta más tarde.'),
-                backgroundColor: Color(0xFFB3261E),
-              ),
-            );
-          }
-        }
+    if (!_puedeReenviar) return;
+    final User? usuarioActual = FirebaseAuth.instance.currentUser;
+    if (usuarioActual == null) return;
+
+    try {
+      await usuarioActual.sendEmailVerification();
+      _iniciarTemporizadorReenvio();
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Nuevo enlace enviado al correo.'),
+            backgroundColor: _colorEstudiante,
+          ),
+        );
+      }
+    } catch (_) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text(
+              'Demasiadas solicitudes. Espera unos minutos antes de reenviar.',
+            ),
+            backgroundColor: Color(0xFFB3261E),
+          ),
+        );
       }
     }
   }
@@ -141,7 +153,6 @@ class _EstadoRegistroEstudiantePaso2 extends State<RegistroEstudiantePaso2> {
     await _comprobarVerificacionCorreo();
 
     if (!mounted) return;
-
     if (!_correoVerificado) {
       setState(() => _estaVerificando = false);
       ScaffoldMessenger.of(context).showSnackBar(
@@ -170,7 +181,7 @@ class _EstadoRegistroEstudiantePaso2 extends State<RegistroEstudiantePaso2> {
         title: Container(
           padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
           decoration: BoxDecoration(
-            color: const Color(0xFFE5E7EB).withOpacity(0.5),
+            color: const Color(0xFFE5E7EB).withValues(alpha: 0.5),
             borderRadius: BorderRadius.circular(16),
           ),
           child: const Row(
@@ -267,7 +278,7 @@ class _EstadoRegistroEstudiantePaso2 extends State<RegistroEstudiantePaso2> {
                   borderRadius: BorderRadius.circular(20),
                   boxShadow: [
                     BoxShadow(
-                      color: Colors.black.withOpacity(0.05),
+                      color: Colors.black.withValues(alpha: 0.05),
                       blurRadius: 10,
                       offset: const Offset(0, 4),
                     ),

@@ -3,6 +3,8 @@ import 'package:flutter/services.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 
+import '../../servicios/servicio_asistencia.dart';
+
 class AsistenciaEstudiante extends StatefulWidget {
   final VoidCallback? onVerHistorial;
 
@@ -29,11 +31,7 @@ class _EstadoAsistenciaEstudiante extends State<AsistenciaEstudiante> {
 
   String _documentoEstudiante = '';
   bool _cargandoPerfil = true;
-
-  // Estado visual de validación local (listo para conectar escritura en Firestore)
-  bool _asistenciaValidada = false;
-  bool _fueTardanza = false;
-  String _horaMarcacionTexto = '';
+  bool _validandoToken = false;
 
   @override
   void initState() {
@@ -73,8 +71,7 @@ class _EstadoAsistenciaEstudiante extends State<AsistenciaEstudiante> {
       } else if (mounted) {
         setState(() => _cargandoPerfil = false);
       }
-    } catch (e) {
-      debugPrint('Error al cargar documento del estudiante: $e');
+    } catch (_) {
       if (mounted) setState(() => _cargandoPerfil = false);
     }
   }
@@ -90,7 +87,7 @@ class _EstadoAsistenciaEstudiante extends State<AsistenciaEstudiante> {
   }
 
   String _calcularHoraLimiteTolerancia(Map<String, dynamic>? datosSesion) {
-    if (datosSesion == null) return '08:15 AM';
+    if (datosSesion == null) return '--:--';
     final dynamic rawInicio = datosSesion['horaInicioRegistro'];
     final int toleranciaMin = (datosSesion['tolerancia'] is num)
         ? (datosSesion['tolerancia'] as num).toInt()
@@ -102,14 +99,27 @@ class _EstadoAsistenciaEstudiante extends State<AsistenciaEstudiante> {
       );
       return _formatearHora12h(limite);
     }
-    return '08:15 AM';
+    return '--:--';
   }
 
-  void _validarToken({
+  Future<void> _validarToken({
     required bool haySesionActiva,
-    required Map<String, dynamic>? datosSesion,
+    required String? cursoId,
+    required String? sesionId,
     required String nombreAsignatura,
-  }) {
+  }) async {
+    if (!haySesionActiva || cursoId == null || sesionId == null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text(
+            'No hay ninguna sesión de clase activa en este momento.',
+          ),
+          backgroundColor: _colorEstudiante,
+        ),
+      );
+      return;
+    }
+
     final String tokenIngresado = _controladoresToken
         .map((c) => c.text.trim())
         .join();
@@ -118,7 +128,7 @@ class _EstadoAsistenciaEstudiante extends State<AsistenciaEstudiante> {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
           content: Text(
-            'Ingresa los 6 dígitos del token entregado por el docente',
+            'Ingresa los 6 dígitos del token entregado por el docente.',
           ),
           backgroundColor: _colorEstudiante,
         ),
@@ -126,53 +136,44 @@ class _EstadoAsistenciaEstudiante extends State<AsistenciaEstudiante> {
       return;
     }
 
-    if (haySesionActiva && datosSesion != null) {
-      final String codigoReal = (datosSesion['codigoQR'] ?? '')
-          .toString()
-          .replaceAll(RegExp(r'[^0-9]'), '');
-
-      if (codigoReal.isNotEmpty && tokenIngresado != codigoReal) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text(
-              'Token incorrecto. Verifica el código proyectado por el docente.',
-            ),
-            backgroundColor: _colorEstudiante,
-          ),
-        );
-        return;
-      }
-    }
-
-    // Calcular si está dentro de la tolerancia
-    final DateTime ahora = DateTime.now();
-    bool tardanza = false;
-
-    if (datosSesion != null && datosSesion['horaInicioRegistro'] is Timestamp) {
-      final DateTime inicio = (datosSesion['horaInicioRegistro'] as Timestamp)
-          .toDate();
-      final int toleranciaMin = (datosSesion['tolerancia'] is num)
-          ? (datosSesion['tolerancia'] as num).toInt()
-          : 15;
-      final DateTime limite = inicio.add(Duration(minutes: toleranciaMin));
-      tardanza = ahora.isAfter(limite);
-    }
-
     FocusScope.of(context).unfocus();
-    setState(() {
-      _asistenciaValidada = true;
-      _fueTardanza = tardanza;
-      _horaMarcacionTexto = _formatearHora12h(ahora);
-    });
+    setState(() => _validandoToken = true);
+
+    final ResultadoAsistencia resultado =
+        await ServicioAsistencia.registrarAsistencia(
+          cursoId: cursoId,
+          sesionId: sesionId,
+          codigoIngresado: tokenIngresado,
+          metodo: 'token',
+        );
+
+    if (!mounted) return;
+    setState(() => _validandoToken = false);
+
+    if (!resultado.exito) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(resultado.mensaje),
+          backgroundColor: _colorEstudiante,
+        ),
+      );
+      return;
+    }
+
+    for (final c in _controladoresToken) {
+      c.clear();
+    }
 
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
         content: Text(
-          tardanza
-              ? 'Asistencia validada con tardanza en $nombreAsignatura'
-              : '¡Asistencia validada a tiempo en $nombreAsignatura!',
+          resultado.fueRetardo
+              ? 'Asistencia registrada con retardo en $nombreAsignatura'
+              : '¡Asistencia registrada a tiempo en $nombreAsignatura!',
         ),
-        backgroundColor: tardanza ? _colorEstudiante : _colorVerdeOscuro,
+        backgroundColor: resultado.fueRetardo
+            ? _colorEstudiante
+            : _colorVerdeOscuro,
       ),
     );
   }
@@ -208,17 +209,67 @@ class _EstadoAsistenciaEstudiante extends State<AsistenciaEstudiante> {
                     return _construirContenidoSinCurso();
                   }
 
-                  final DocumentReference? refCurso =
-                      inscripciones.first.reference.parent.parent;
+                  // Extraer referencias únicas de todos los cursos inscritos
+                  final List<DocumentReference> cursosRefs = [];
+                  final Set<String> idsVistos = {};
+                  for (final doc in inscripciones) {
+                    final DocumentReference? ref = doc.reference.parent.parent;
+                    if (ref != null && idsVistos.add(ref.id)) {
+                      cursosRefs.add(ref);
+                    }
+                  }
 
-                  if (refCurso == null) {
+                  if (cursosRefs.isEmpty) {
                     return _construirContenidoSinCurso();
                   }
 
-                  return _construirVistaConCurso(refCurso);
+                  return _resolverCursoActivoRecursivo(
+                    cursosRefs: cursosRefs,
+                    indice: 0,
+                    cursoFallback: cursosRefs.first,
+                  );
                 },
               ),
       ),
+    );
+  }
+
+  /// Recorre todos los cursos matriculados del estudiante para detectar cuál
+  /// tiene una sesión 'activa' o 'abierta' en curso sin requerir índices extra.
+  Widget _resolverCursoActivoRecursivo({
+    required List<DocumentReference> cursosRefs,
+    required int indice,
+    required DocumentReference cursoFallback,
+  }) {
+    if (indice >= cursosRefs.length) {
+      return _construirVistaConCurso(
+        refCurso: cursoFallback,
+        sesionActivaDoc: null,
+      );
+    }
+
+    final DocumentReference cursoActual = cursosRefs[indice];
+
+    return StreamBuilder<QuerySnapshot>(
+      stream: cursoActual
+          .collection('sesiones')
+          .where('estado', whereIn: ['activa', 'abierta'])
+          .limit(1)
+          .snapshots(),
+      builder: (context, sesionSnap) {
+        if (sesionSnap.hasData && sesionSnap.data!.docs.isNotEmpty) {
+          return _construirVistaConCurso(
+            refCurso: cursoActual,
+            sesionActivaDoc: sesionSnap.data!.docs.first,
+          );
+        }
+
+        return _resolverCursoActivoRecursivo(
+          cursosRefs: cursosRefs,
+          indice: indice + 1,
+          cursoFallback: cursoFallback,
+        );
+      },
     );
   }
 
@@ -285,16 +336,21 @@ class _EstadoAsistenciaEstudiante extends State<AsistenciaEstudiante> {
       child: Column(
         children: [
           _construirTarjetaValidacionToken(
+            cursoId: null,
+            sesionId: null,
             nombreAsignatura: 'Sin curso activo asignado',
             salon: 'Salón por definir',
             bloque: '',
             docenteUid: '',
             requiereGPS: true,
             haySesionActiva: false,
-            datosSesion: null,
+            yaRegistrado: false,
           ),
           const SizedBox(height: 16),
-          _construirTarjetaEstadoMarcacion(datosSesion: null),
+          _construirTarjetaEstadoMarcacion(
+            datosSesion: null,
+            datosAsistencia: null,
+          ),
           const SizedBox(height: 16),
           _construirTarjetaUltimasSesiones(refCurso: null),
           const SizedBox(height: 24),
@@ -303,7 +359,15 @@ class _EstadoAsistenciaEstudiante extends State<AsistenciaEstudiante> {
     );
   }
 
-  Widget _construirVistaConCurso(DocumentReference refCurso) {
+  Widget _construirVistaConCurso({
+    required DocumentReference refCurso,
+    required QueryDocumentSnapshot? sesionActivaDoc,
+  }) {
+    final bool haySesionActiva = sesionActivaDoc != null;
+    final Map<String, dynamic>? datosSesion = haySesionActiva
+        ? (sesionActivaDoc.data() as Map<String, dynamic>)
+        : null;
+
     return StreamBuilder<DocumentSnapshot>(
       stream: refCurso.snapshots(),
       builder: (context, cursoSnap) {
@@ -322,17 +386,49 @@ class _EstadoAsistenciaEstudiante extends State<AsistenciaEstudiante> {
             ? datosCurso['requiereGPS'] as bool
             : true;
 
-        return StreamBuilder<QuerySnapshot>(
+        if (!haySesionActiva || _documentoEstudiante.isEmpty) {
+          return SingleChildScrollView(
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                _construirTarjetaValidacionToken(
+                  cursoId: refCurso.id,
+                  sesionId: null,
+                  nombreAsignatura: nombreAsignatura,
+                  salon: salon,
+                  bloque: bloque,
+                  docenteUid: docenteUid,
+                  requiereGPS: requiereGPS,
+                  haySesionActiva: false,
+                  yaRegistrado: false,
+                ),
+                const SizedBox(height: 16),
+                _construirTarjetaEstadoMarcacion(
+                  datosSesion: null,
+                  datosAsistencia: null,
+                ),
+                const SizedBox(height: 16),
+                _construirTarjetaUltimasSesiones(refCurso: refCurso),
+                const SizedBox(height: 24),
+              ],
+            ),
+          );
+        }
+
+        // Escucha en tiempo real si el estudiante ya marcó asistencia (por QR o Token)
+        return StreamBuilder<DocumentSnapshot>(
           stream: refCurso
               .collection('sesiones')
-              .where('estado', whereIn: ['activa', 'abierta'])
-              .limit(1)
+              .doc(sesionActivaDoc.id)
+              .collection('asistencias')
+              .doc(_documentoEstudiante)
               .snapshots(),
-          builder: (context, sesionSnap) {
-            final bool haySesionActiva =
-                sesionSnap.hasData && sesionSnap.data!.docs.isNotEmpty;
-            final Map<String, dynamic>? datosSesion = haySesionActiva
-                ? (sesionSnap.data!.docs.first.data() as Map<String, dynamic>)
+          builder: (context, asistenciaSnap) {
+            final bool yaRegistrado =
+                asistenciaSnap.hasData && asistenciaSnap.data!.exists;
+            final Map<String, dynamic>? datosAsistencia = yaRegistrado
+                ? (asistenciaSnap.data!.data() as Map<String, dynamic>)
                 : null;
 
             return SingleChildScrollView(
@@ -341,16 +437,21 @@ class _EstadoAsistenciaEstudiante extends State<AsistenciaEstudiante> {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   _construirTarjetaValidacionToken(
+                    cursoId: refCurso.id,
+                    sesionId: sesionActivaDoc.id,
                     nombreAsignatura: nombreAsignatura,
                     salon: salon,
                     bloque: bloque,
                     docenteUid: docenteUid,
                     requiereGPS: requiereGPS,
-                    haySesionActiva: haySesionActiva,
-                    datosSesion: datosSesion,
+                    haySesionActiva: true,
+                    yaRegistrado: yaRegistrado,
                   ),
                   const SizedBox(height: 16),
-                  _construirTarjetaEstadoMarcacion(datosSesion: datosSesion),
+                  _construirTarjetaEstadoMarcacion(
+                    datosSesion: datosSesion,
+                    datosAsistencia: datosAsistencia,
+                  ),
                   const SizedBox(height: 16),
                   _construirTarjetaUltimasSesiones(refCurso: refCurso),
                   const SizedBox(height: 24),
@@ -364,17 +465,21 @@ class _EstadoAsistenciaEstudiante extends State<AsistenciaEstudiante> {
   }
 
   Widget _construirTarjetaValidacionToken({
+    required String? cursoId,
+    required String? sesionId,
     required String nombreAsignatura,
     required String salon,
     required String bloque,
     required String docenteUid,
     required bool requiereGPS,
     required bool haySesionActiva,
-    required Map<String, dynamic>? datosSesion,
+    required bool yaRegistrado,
   }) {
     final String ubicacionTexto = bloque.isNotEmpty
         ? '$salon • $bloque'
         : salon;
+    final bool habilitarEntrada =
+        haySesionActiva && !yaRegistrado && !_validandoToken;
 
     return Container(
       padding: const EdgeInsets.all(16),
@@ -385,7 +490,6 @@ class _EstadoAsistenciaEstudiante extends State<AsistenciaEstudiante> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          // Fila superior: Píldora Estudiante + Sesión en Vivo
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
@@ -439,7 +543,6 @@ class _EstadoAsistenciaEstudiante extends State<AsistenciaEstudiante> {
           ),
           const SizedBox(height: 12),
 
-          // Nombre de la asignatura
           Text(
             nombreAsignatura,
             style: const TextStyle(
@@ -451,7 +554,6 @@ class _EstadoAsistenciaEstudiante extends State<AsistenciaEstudiante> {
           ),
           const SizedBox(height: 6),
 
-          // Salón + Bloque + Docente
           FutureBuilder<DocumentSnapshot>(
             future: docenteUid.isNotEmpty
                 ? FirebaseFirestore.instance
@@ -504,7 +606,6 @@ class _EstadoAsistenciaEstudiante extends State<AsistenciaEstudiante> {
           ),
           const SizedBox(height: 14),
 
-          // Barra blanca: Ubicación confirmada
           Container(
             padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
             decoration: BoxDecoration(
@@ -529,7 +630,7 @@ class _EstadoAsistenciaEstudiante extends State<AsistenciaEstudiante> {
                 Expanded(
                   child: Text(
                     requiereGPS
-                        ? 'Ubicación confirmada: Campus Florencia (Uniamazonia)'
+                        ? 'Validación GPS requerida: Campus Florencia (150m)'
                         : 'Validación por código habilitada en aula',
                     style: const TextStyle(
                       fontSize: 12,
@@ -545,7 +646,6 @@ class _EstadoAsistenciaEstudiante extends State<AsistenciaEstudiante> {
           ),
           const SizedBox(height: 12),
 
-          // Subtarjeta blanca: Respaldo con Token de 6 dígitos
           Container(
             padding: const EdgeInsets.all(14),
             decoration: BoxDecoration(
@@ -561,7 +661,7 @@ class _EstadoAsistenciaEstudiante extends State<AsistenciaEstudiante> {
                     const Padding(
                       padding: EdgeInsets.only(top: 2),
                       child: Icon(
-                        Icons.location_off_outlined,
+                        Icons.pin_outlined,
                         size: 16,
                         color: _colorEstudiante,
                       ),
@@ -569,7 +669,7 @@ class _EstadoAsistenciaEstudiante extends State<AsistenciaEstudiante> {
                     const SizedBox(width: 8),
                     const Expanded(
                       child: Text(
-                        '¿Problemas con el GPS o ubicación?',
+                        'Validación con Token de 6 dígitos',
                         style: TextStyle(
                           fontSize: 12.5,
                           fontWeight: FontWeight.bold,
@@ -601,7 +701,6 @@ class _EstadoAsistenciaEstudiante extends State<AsistenciaEstudiante> {
                 ),
                 const SizedBox(height: 14),
 
-                // 6 cajas individuales para el token del docente
                 Row(
                   children: List.generate(6, (index) {
                     return Expanded(
@@ -610,6 +709,7 @@ class _EstadoAsistenciaEstudiante extends State<AsistenciaEstudiante> {
                         child: SizedBox(
                           height: 48,
                           child: TextField(
+                            enabled: habilitarEntrada,
                             controller: _controladoresToken[index],
                             focusNode: _nodosToken[index],
                             textAlign: TextAlign.center,
@@ -632,12 +732,21 @@ class _EstadoAsistenciaEstudiante extends State<AsistenciaEstudiante> {
                               ),
                               contentPadding: EdgeInsets.zero,
                               filled: true,
-                              fillColor: const Color(0xFFFAFAFC),
+                              fillColor: habilitarEntrada
+                                  ? const Color(0xFFFAFAFC)
+                                  : const Color(0xFFF3F4F6),
                               enabledBorder: OutlineInputBorder(
                                 borderRadius: BorderRadius.circular(12),
                                 borderSide: const BorderSide(
                                   color: Color(0xFFD1D5DB),
                                   width: 1.2,
+                                ),
+                              ),
+                              disabledBorder: OutlineInputBorder(
+                                borderRadius: BorderRadius.circular(12),
+                                borderSide: const BorderSide(
+                                  color: Color(0xFFE5E7EB),
+                                  width: 1.0,
                                 ),
                               ),
                               focusedBorder: OutlineInputBorder(
@@ -663,31 +772,55 @@ class _EstadoAsistenciaEstudiante extends State<AsistenciaEstudiante> {
                 ),
                 const SizedBox(height: 14),
 
-                // Botón Validar Token de Docente
                 SizedBox(
                   width: double.infinity,
                   height: 48,
                   child: ElevatedButton.icon(
-                    onPressed: () => _validarToken(
-                      haySesionActiva: haySesionActiva,
-                      datosSesion: datosSesion,
-                      nombreAsignatura: nombreAsignatura,
-                    ),
+                    onPressed: habilitarEntrada
+                        ? () => _validarToken(
+                            haySesionActiva: haySesionActiva,
+                            cursoId: cursoId,
+                            sesionId: sesionId,
+                            nombreAsignatura: nombreAsignatura,
+                          )
+                        : null,
                     style: ElevatedButton.styleFrom(
-                      backgroundColor: _colorEstudiante,
+                      backgroundColor: yaRegistrado
+                          ? _colorVerdeOscuro
+                          : _colorEstudiante,
+                      disabledBackgroundColor: yaRegistrado
+                          ? _colorVerdeOscuro.withValues(alpha: 0.85)
+                          : const Color(0xFFD1D5DB),
                       shape: RoundedRectangleBorder(
                         borderRadius: BorderRadius.circular(12),
                       ),
                       elevation: 0,
                     ),
-                    icon: const Icon(
-                      Icons.pin_outlined,
-                      color: Colors.white,
-                      size: 19,
-                    ),
-                    label: const Text(
-                      'Validar Token de Docente',
-                      style: TextStyle(
+                    icon: _validandoToken
+                        ? const SizedBox(
+                            width: 18,
+                            height: 18,
+                            child: CircularProgressIndicator(
+                              strokeWidth: 2,
+                              color: Colors.white,
+                            ),
+                          )
+                        : Icon(
+                            yaRegistrado
+                                ? Icons.check_circle_outline
+                                : Icons.pin_outlined,
+                            color: Colors.white,
+                            size: 19,
+                          ),
+                    label: Text(
+                      yaRegistrado
+                          ? 'Asistencia ya registrada'
+                          : (!haySesionActiva
+                                ? 'Sin sesión activa'
+                                : (_validandoToken
+                                      ? 'Validando...'
+                                      : 'Validar Token de Docente')),
+                      style: const TextStyle(
                         fontSize: 14,
                         fontWeight: FontWeight.bold,
                         color: Colors.white,
@@ -705,26 +838,44 @@ class _EstadoAsistenciaEstudiante extends State<AsistenciaEstudiante> {
 
   Widget _construirTarjetaEstadoMarcacion({
     required Map<String, dynamic>? datosSesion,
+    required Map<String, dynamic>? datosAsistencia,
   }) {
     final int toleranciaMin = (datosSesion?['tolerancia'] is num)
         ? (datosSesion!['tolerancia'] as num).toInt()
         : 15;
     final String horaLimiteTexto = _calcularHoraLimiteTolerancia(datosSesion);
 
-    final bool mostrarTardanza = _asistenciaValidada && _fueTardanza;
-    final String tituloEstado = !_asistenciaValidada
+    final bool yaRegistrado = datosAsistencia != null;
+    final String estadoRegistrado = (datosAsistencia?['estado'] ?? '')
+        .toString();
+    final bool mostrarRetardo =
+        yaRegistrado &&
+        (estadoRegistrado == 'retardo' || estadoRegistrado == 'tardanza');
+
+    String horaMarcacionTexto = '';
+    if (datosAsistencia?['horaRegistro'] is Timestamp) {
+      horaMarcacionTexto = _formatearHora12h(
+        (datosAsistencia!['horaRegistro'] as Timestamp).toDate(),
+      );
+    } else if (yaRegistrado) {
+      horaMarcacionTexto = _formatearHora12h(DateTime.now());
+    }
+
+    final String tituloEstado = !yaRegistrado
         ? 'Pendiente por registrar asistencia'
-        : (mostrarTardanza
-              ? '¡Asistencia registrada con tardanza!'
+        : (mostrarRetardo
+              ? '¡Asistencia registrada con retardo!'
               : '¡Asistencia registrada a tiempo!');
 
-    final String subtituloEstado = !_asistenciaValidada
-        ? 'Ingresa el token de 6 dígitos • Tolerancia de $toleranciaMin min'
-        : '$_horaMarcacionTexto • ${mostrarTardanza ? 'Fuera de tolerancia' : 'Dentro de la tolerancia de $toleranciaMin min'}';
+    final String subtituloEstado = !yaRegistrado
+        ? (datosSesion == null
+              ? 'Esperando que el docente inicie la sesión'
+              : 'Ingresa el token de 6 dígitos • Tolerancia de $toleranciaMin min')
+        : '$horaMarcacionTexto • ${mostrarRetardo ? 'Fuera de tolerancia' : 'Dentro de la tolerancia de $toleranciaMin min'}';
 
-    final String badgeTexto = !_asistenciaValidada
+    final String badgeTexto = !yaRegistrado
         ? 'En espera'
-        : (mostrarTardanza ? 'Tardanza' : 'A tiempo');
+        : (mostrarRetardo ? 'Retardo' : 'A tiempo');
 
     return Container(
       padding: const EdgeInsets.all(16),
@@ -741,11 +892,11 @@ class _EstadoAsistenciaEstudiante extends State<AsistenciaEstudiante> {
               Container(
                 padding: const EdgeInsets.all(8),
                 decoration: BoxDecoration(
-                  color: mostrarTardanza ? _colorEstudiante : _colorVerdeOscuro,
+                  color: mostrarRetardo ? _colorEstudiante : _colorVerdeOscuro,
                   shape: BoxShape.circle,
                 ),
                 child: Icon(
-                  _asistenciaValidada
+                  yaRegistrado
                       ? Icons.check_circle_outline
                       : Icons.hourglass_bottom_rounded,
                   color: Colors.white,
@@ -762,7 +913,7 @@ class _EstadoAsistenciaEstudiante extends State<AsistenciaEstudiante> {
                       style: TextStyle(
                         fontSize: 14,
                         fontWeight: FontWeight.bold,
-                        color: mostrarTardanza
+                        color: mostrarRetardo
                             ? _colorEstudiante
                             : _colorVerdeOscuro,
                         height: 1.2,
@@ -788,7 +939,7 @@ class _EstadoAsistenciaEstudiante extends State<AsistenciaEstudiante> {
                   vertical: 5,
                 ),
                 decoration: BoxDecoration(
-                  color: mostrarTardanza ? _colorEstudiante : _colorVerdeOscuro,
+                  color: mostrarRetardo ? _colorEstudiante : _colorVerdeOscuro,
                   borderRadius: BorderRadius.circular(14),
                 ),
                 child: Row(
@@ -945,72 +1096,98 @@ class _EstadoAsistenciaEstudiante extends State<AsistenciaEstudiante> {
                     final bool esActiva =
                         estadoSesion == 'activa' || estadoSesion == 'abierta';
 
-                    return Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 12,
-                        vertical: 10,
-                      ),
-                      decoration: BoxDecoration(
-                        color: const Color(0xFFF4F6FA),
-                        borderRadius: BorderRadius.circular(12),
-                      ),
-                      child: Row(
-                        children: [
-                          Icon(
-                            Icons.circle,
-                            size: 8,
-                            color: esActiva
-                                ? _colorVerdeOscuro
-                                : _colorEstudiante,
+                    return FutureBuilder<DocumentSnapshot>(
+                      future: _documentoEstudiante.isNotEmpty
+                          ? doc.reference
+                                .collection('asistencias')
+                                .doc(_documentoEstudiante)
+                                .get()
+                          : null,
+                      builder: (context, asistSnap) {
+                        String etiqueta = esActiva ? 'En curso' : 'Sin marcar';
+                        Color colorPunto = esActiva
+                            ? _colorVerdeOscuro
+                            : _colorEstudiante;
+                        Color colorBadgeFondo = esActiva
+                            ? const Color(0xFFD1E7DD)
+                            : const Color(0xFFFDECEE);
+
+                        if (asistSnap.hasData &&
+                            asistSnap.data != null &&
+                            asistSnap.data!.exists) {
+                          final Map<String, dynamic>? aData =
+                              asistSnap.data!.data() as Map<String, dynamic>?;
+                          final String est = (aData?['estado'] ?? 'presente')
+                              .toString();
+                          if (est == 'presente') {
+                            etiqueta = 'A tiempo';
+                            colorPunto = _colorVerdeOscuro;
+                            colorBadgeFondo = const Color(0xFFD1E7DD);
+                          } else {
+                            etiqueta = 'Retardo';
+                            colorPunto = const Color(0xFFB45309);
+                            colorBadgeFondo = const Color(0xFFFEF3C7);
+                          }
+                        }
+
+                        return Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 12,
+                            vertical: 10,
                           ),
-                          const SizedBox(width: 10),
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text(
-                                  'Sesión • $fechaSesion',
-                                  style: const TextStyle(
-                                    fontSize: 12.5,
-                                    fontWeight: FontWeight.bold,
-                                    color: Colors.black87,
-                                  ),
-                                ),
-                                const SizedBox(height: 2),
-                                Text(
-                                  horaTexto,
-                                  style: const TextStyle(
-                                    fontSize: 11,
-                                    color: Colors.black54,
-                                  ),
-                                ),
-                              ],
-                            ),
+                          decoration: BoxDecoration(
+                            color: const Color(0xFFF4F6FA),
+                            borderRadius: BorderRadius.circular(12),
                           ),
-                          Container(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 10,
-                              vertical: 4,
-                            ),
-                            decoration: BoxDecoration(
-                              color: esActiva
-                                  ? const Color(0xFFD1E7DD)
-                                  : const Color(0xFFFDECEE),
-                              borderRadius: BorderRadius.circular(10),
-                            ),
-                            child: Text(
-                              esActiva ? 'En curso' : 'Sin marcar',
-                              style: TextStyle(
-                                fontSize: 10.5,
-                                fontWeight: FontWeight.bold,
-                                color: esActiva
-                                    ? _colorVerdeOscuro
-                                    : _colorEstudiante,
+                          child: Row(
+                            children: [
+                              Icon(Icons.circle, size: 8, color: colorPunto),
+                              const SizedBox(width: 10),
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text(
+                                      'Sesión • $fechaSesion',
+                                      style: const TextStyle(
+                                        fontSize: 12.5,
+                                        fontWeight: FontWeight.bold,
+                                        color: Colors.black87,
+                                      ),
+                                    ),
+                                    const SizedBox(height: 2),
+                                    Text(
+                                      horaTexto,
+                                      style: const TextStyle(
+                                        fontSize: 11,
+                                        color: Colors.black54,
+                                      ),
+                                    ),
+                                  ],
+                                ),
                               ),
-                            ),
+                              Container(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 10,
+                                  vertical: 4,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: colorBadgeFondo,
+                                  borderRadius: BorderRadius.circular(10),
+                                ),
+                                child: Text(
+                                  etiqueta,
+                                  style: TextStyle(
+                                    fontSize: 10.5,
+                                    fontWeight: FontWeight.bold,
+                                    color: colorPunto,
+                                  ),
+                                ),
+                              ),
+                            ],
                           ),
-                        ],
-                      ),
+                        );
+                      },
                     );
                   },
                 );

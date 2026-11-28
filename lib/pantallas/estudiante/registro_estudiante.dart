@@ -16,7 +16,6 @@ class _EstadoRegistroEstudiante extends State<RegistroEstudiante> {
   static const Color _colorFondoCampo = Color(0xFFF4F6F9);
   static const Color _colorError = Color(0xFFB3261E);
 
-  // Controladores de texto (Sin código estudiantil)
   final TextEditingController _controladorNombre = TextEditingController();
   final TextEditingController _controladorCorreo = TextEditingController();
   final TextEditingController _controladorDocumento = TextEditingController();
@@ -25,7 +24,6 @@ class _EstadoRegistroEstudiante extends State<RegistroEstudiante> {
   final TextEditingController _controladorConfirmarClave =
       TextEditingController();
 
-  // Nodos de enfoque
   final FocusNode _focoNombre = FocusNode();
   final FocusNode _focoCorreo = FocusNode();
   final FocusNode _focoDocumento = FocusNode();
@@ -33,7 +31,6 @@ class _EstadoRegistroEstudiante extends State<RegistroEstudiante> {
   final FocusNode _focoClave = FocusNode();
   final FocusNode _focoConfirmarClave = FocusNode();
 
-  // Mensajes de error individuales
   String? _errorNombre;
   String? _errorCorreo;
   String? _errorDocumento;
@@ -81,6 +78,12 @@ class _EstadoRegistroEstudiante extends State<RegistroEstudiante> {
   }
 
   Future<void> _registrarEstudiante() async {
+    final String documentoLimpio = _controladorDocumento.text.trim();
+    final String telefonoLimpio = _controladorTelefono.text.trim().replaceAll(
+      RegExp(r'\s+'),
+      '',
+    );
+
     setState(() {
       _errorNombre = _controladorNombre.text.trim().isEmpty
           ? 'Requerido'
@@ -88,14 +91,18 @@ class _EstadoRegistroEstudiante extends State<RegistroEstudiante> {
       _errorCorreo = _controladorCorreo.text.trim().isEmpty
           ? 'Requerido'
           : (!_correoValido ? 'Debe ser un correo @udla.edu.co' : null);
-      _errorDocumento = _controladorDocumento.text.trim().isEmpty
+      _errorDocumento = documentoLimpio.isEmpty
           ? 'Requerido'
-          : null;
-      _errorTelefono = _controladorTelefono.text.trim().isEmpty
+          : (!RegExp(r'^[0-9A-Za-z]{5,15}$').hasMatch(documentoLimpio)
+                ? 'Documento inválido'
+                : null);
+      _errorTelefono = telefonoLimpio.isEmpty
           ? 'Requerido'
-          : null;
+          : (!RegExp(r'^[0-9]{7,10}$').hasMatch(telefonoLimpio)
+                ? 'Ingresa entre 7 y 10 dígitos'
+                : null);
 
-      bool claveFuerte =
+      final bool claveFuerte =
           _tiene8Caracteres &&
           _tieneMayuscula &&
           _tieneNumero &&
@@ -134,53 +141,78 @@ class _EstadoRegistroEstudiante extends State<RegistroEstudiante> {
     }
 
     setState(() => _cargando = true);
+    User? usuarioCreado;
 
     try {
-      // 1. Crear cuenta en Firebase Auth
-      UserCredential credencial = await FirebaseAuth.instance
+      final String correoNormalizado = _controladorCorreo.text
+          .trim()
+          .toLowerCase();
+
+      final UserCredential credencial = await FirebaseAuth.instance
           .createUserWithEmailAndPassword(
-            email: _controladorCorreo.text.trim().toLowerCase(),
+            email: correoNormalizado,
             password: _controladorClave.text,
           );
+      usuarioCreado = credencial.user;
 
-      // 2. Guardar estructura exacta en Firestore
+      // El campo 'documento' es la clave con la que se vincula al estudiante
+      // en las listas de cursos cargadas por los docentes mediante collectionGroup.
       await FirebaseFirestore.instance
           .collection('usuarios')
-          .doc(credencial.user!.uid)
+          .doc(usuarioCreado!.uid)
           .set({
             'nombre': _controladorNombre.text.trim(),
-            'correo': _controladorCorreo.text.trim().toLowerCase(),
-            'rol': 'estudiante', // CRÍTICO para el Login
+            'correo': correoNormalizado,
+            'rol': 'estudiante',
             'tipo_documento': _tipoDocumentoSeleccionado,
-            'documento': _controladorDocumento.text.trim(),
-            'telefono': 'co +57 ${_controladorTelefono.text.trim()}',
+            'documento': documentoLimpio,
+            'telefono': 'co +57 $telefonoLimpio',
             'fecha_registro': FieldValue.serverTimestamp(),
             'estado': 'pendiente',
           });
 
-      // 3. Enviar enlace de verificación
-      await credencial.user!.sendEmailVerification();
+      await usuarioCreado.sendEmailVerification();
 
       if (!mounted) return;
-
-      // 4. Navegar a la pantalla de espera
       Navigator.pushReplacement(
         context,
         MaterialPageRoute(
-          builder: (context) => RegistroEstudiantePaso2(
-            correo: _controladorCorreo.text.trim().toLowerCase(),
-          ),
+          builder: (context) =>
+              RegistroEstudiantePaso2(correo: correoNormalizado),
         ),
       );
     } on FirebaseAuthException catch (e) {
-      String mensaje = 'Error al registrarse';
-      if (e.code == 'email-already-in-use')
+      String mensaje = 'Error al registrarse.';
+      if (e.code == 'email-already-in-use') {
         mensaje = 'Este correo ya está registrado.';
-      if (e.code == 'invalid-email') mensaje = 'Correo inválido.';
+      } else if (e.code == 'invalid-email') {
+        mensaje = 'El formato del correo no es válido.';
+      } else if (e.code == 'network-request-failed') {
+        mensaje = 'Sin conexión a internet. Revisa tu red.';
+      }
 
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(mensaje), backgroundColor: _colorError),
-      );
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(mensaje), backgroundColor: _colorError),
+        );
+      }
+    } catch (_) {
+      // Si falló la escritura en Firestore tras crear la cuenta en Auth,
+      // eliminamos el usuario Auth para evitar cuentas huérfanas sin perfil.
+      try {
+        await usuarioCreado?.delete();
+      } catch (_) {}
+
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text(
+              'No se pudo guardar tu perfil. Verifica tu conexión e intenta de nuevo.',
+            ),
+            backgroundColor: _colorError,
+          ),
+        );
+      }
     } finally {
       if (mounted) setState(() => _cargando = false);
     }
@@ -371,6 +403,9 @@ class _EstadoRegistroEstudiante extends State<RegistroEstudiante> {
           _controladorNombre,
           _focoNombre,
           _errorNombre,
+          alCambiar: () {
+            if (_errorNombre != null) setState(() => _errorNombre = null);
+          },
         ),
         const SizedBox(height: 16),
         _construirCampoCorreo(),
@@ -466,7 +501,7 @@ class _EstadoRegistroEstudiante extends State<RegistroEstudiante> {
           child: Checkbox(
             value: _terminosAceptados,
             onChanged: (val) => setState(() {
-              _terminosAceptados = val!;
+              _terminosAceptados = val ?? false;
               if (_terminosAceptados) _errorTerminos = false;
             }),
             activeColor: _colorEstudiante,
@@ -566,7 +601,6 @@ class _EstadoRegistroEstudiante extends State<RegistroEstudiante> {
     );
   }
 
-  // --- WIDGETS AUXILIARES ---
   Widget _construirTarjeta({
     required String titulo,
     required IconData icono,
@@ -611,6 +645,7 @@ class _EstadoRegistroEstudiante extends State<RegistroEstudiante> {
     TextEditingController controlador,
     FocusNode foco,
     String? error, {
+    required VoidCallback alCambiar,
     TextInputType tipoTeclado = TextInputType.text,
   }) {
     return Column(
@@ -629,15 +664,7 @@ class _EstadoRegistroEstudiante extends State<RegistroEstudiante> {
           controller: controlador,
           focusNode: foco,
           keyboardType: tipoTeclado,
-          onChanged: (_) {
-            if (error != null) {
-              setState(() {
-                _errorNombre = null;
-                _errorDocumento = null;
-                _errorTelefono = null;
-              });
-            }
-          },
+          onChanged: (_) => alCambiar(),
           decoration: InputDecoration(
             errorText: error,
             prefixIcon: Icon(
@@ -702,6 +729,7 @@ class _EstadoRegistroEstudiante extends State<RegistroEstudiante> {
           controller: _controladorCorreo,
           focusNode: _focoCorreo,
           keyboardType: TextInputType.emailAddress,
+          autocorrect: false,
           onChanged: (_) => setState(() => _errorCorreo = null),
           decoration: InputDecoration(
             errorText: _errorCorreo,
@@ -812,7 +840,11 @@ class _EstadoRegistroEstudiante extends State<RegistroEstudiante> {
                   controller: _controladorDocumento,
                   focusNode: _focoDocumento,
                   keyboardType: TextInputType.number,
-                  onChanged: (_) => setState(() => _errorDocumento = null),
+                  onChanged: (_) {
+                    if (_errorDocumento != null) {
+                      setState(() => _errorDocumento = null);
+                    }
+                  },
                   decoration: const InputDecoration(
                     border: InputBorder.none,
                     contentPadding: EdgeInsets.symmetric(
@@ -880,7 +912,11 @@ class _EstadoRegistroEstudiante extends State<RegistroEstudiante> {
                   controller: _controladorTelefono,
                   focusNode: _focoTelefono,
                   keyboardType: TextInputType.phone,
-                  onChanged: (_) => setState(() => _errorTelefono = null),
+                  onChanged: (_) {
+                    if (_errorTelefono != null) {
+                      setState(() => _errorTelefono = null);
+                    }
+                  },
                   decoration: const InputDecoration(
                     border: InputBorder.none,
                     contentPadding: EdgeInsets.symmetric(

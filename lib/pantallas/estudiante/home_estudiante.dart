@@ -22,6 +22,7 @@ class _EstadoHomeEstudiante extends State<HomeEstudiante> {
 
   String _nombreEstudiante = 'Cargando...';
   String _documentoEstudiante = '';
+  String _programaEstudiante = 'Ingeniería de Sistemas';
   bool _cargando = true;
   Timer? _relojTimer;
 
@@ -29,7 +30,6 @@ class _EstadoHomeEstudiante extends State<HomeEstudiante> {
   void initState() {
     super.initState();
     _obtenerDatosEstudiante();
-    // Actualiza la vista cada 15 segundos para detectar automáticamente el inicio de clase
     _relojTimer = Timer.periodic(const Duration(seconds: 15), (_) {
       if (mounted) setState(() {});
     });
@@ -41,7 +41,6 @@ class _EstadoHomeEstudiante extends State<HomeEstudiante> {
     super.dispose();
   }
 
-  // Fase 1: Perfil dinámico (nombre visible + documento interno)
   Future<void> _obtenerDatosEstudiante() async {
     if (_usuarioActual != null) {
       try {
@@ -53,11 +52,19 @@ class _EstadoHomeEstudiante extends State<HomeEstudiante> {
         if (doc.exists && mounted) {
           final Map<String, dynamic>? datos =
               doc.data() as Map<String, dynamic>?;
+          final String programaRaw = (datos?['programa'] ?? '')
+              .toString()
+              .trim();
           setState(() {
-            _nombreEstudiante = datos?['nombre'] ?? 'Estudiante';
+            _nombreEstudiante = (datos?['nombre'] ?? 'Estudiante')
+                .toString()
+                .trim();
             _documentoEstudiante = (datos?['documento'] ?? '')
                 .toString()
                 .trim();
+            if (programaRaw.isNotEmpty) {
+              _programaEstudiante = programaRaw;
+            }
             _cargando = false;
           });
         } else if (mounted) {
@@ -70,6 +77,116 @@ class _EstadoHomeEstudiante extends State<HomeEstudiante> {
     } else {
       setState(() => _cargando = false);
     }
+  }
+
+  int _calcularHorasPorSesion(Map<String, dynamic> datosCurso) {
+    final String horarioRaw = (datosCurso['horario'] ?? '').toString();
+    final String rangoLimpio = horarioRaw.split('(').first.trim();
+    final List<String> partes = rangoLimpio.split('-');
+    if (partes.length == 2) {
+      final int? inicioMin = _parsearMinutosDelDia(partes[0]);
+      final int? finMin = _parsearMinutosDelDia(partes[1]);
+      if (inicioMin != null && finMin != null && finMin > inicioMin) {
+        final int horas = ((finMin - inicioMin) / 60).round();
+        if (horas > 0) return horas;
+      }
+    }
+    return 2;
+  }
+
+  Future<_ResumenProgresoCurso> _calcularProgresoCurso({
+    required DocumentReference refCurso,
+    required List<QueryDocumentSnapshot> sesionesDocs,
+    required int intensidadHoras,
+  }) async {
+    if (_documentoEstudiante.isEmpty || sesionesDocs.isEmpty) {
+      return _ResumenProgresoCurso(
+        horasAsistidas: 0,
+        horasDictadas: 0,
+        horasRestantes: intensidadHoras,
+      );
+    }
+
+    int sesionesDictadas = 0;
+    int sesionesAsistidas = 0;
+
+    final List<Future<void>> tareas = sesionesDocs.map((sesionDoc) async {
+      final Map<String, dynamic> dataSesion =
+          sesionDoc.data() as Map<String, dynamic>;
+      final String estadoSesion = (dataSesion['estado'] ?? '')
+          .toString()
+          .toLowerCase();
+      final bool esActiva =
+          estadoSesion == 'activa' ||
+          estadoSesion == 'abierta' ||
+          estadoSesion == 'pausado';
+
+      final DocumentSnapshot asistSnap = await sesionDoc.reference
+          .collection('asistencias')
+          .doc(_documentoEstudiante)
+          .get();
+
+      String estadoEstudiante = '';
+      if (asistSnap.exists) {
+        final Map<String, dynamic> aData =
+            asistSnap.data() as Map<String, dynamic>;
+        estadoEstudiante = (aData['estado'] ?? 'presente')
+            .toString()
+            .toLowerCase();
+      } else if (dataSesion['registrosAsistencia'] is Map) {
+        final Map<dynamic, dynamic> manualMap =
+            dataSesion['registrosAsistencia'] as Map<dynamic, dynamic>;
+        if (manualMap.containsKey(_documentoEstudiante)) {
+          final dynamic val = manualMap[_documentoEstudiante];
+          if (val is Map) {
+            estadoEstudiante = (val['estado'] ?? '').toString().toLowerCase();
+          } else if (val is String) {
+            estadoEstudiante = val.toLowerCase();
+          }
+        }
+      }
+
+      final bool asistio =
+          estadoEstudiante == 'presente' ||
+          estadoEstudiante == 'retardo' ||
+          estadoEstudiante == 'tardanza' ||
+          estadoEstudiante == 'justificada' ||
+          estadoEstudiante == 'asistio';
+
+      if (!esActiva || asistio) {
+        sesionesDictadas++;
+      }
+      if (asistio) {
+        sesionesAsistidas++;
+      }
+    }).toList();
+
+    await Future.wait(tareas);
+
+    final DocumentSnapshot cursoSnap = await refCurso.get();
+    final Map<String, dynamic> datosCurso = cursoSnap.exists
+        ? (cursoSnap.data() as Map<String, dynamic>)
+        : {};
+    final int horasPorSesion = _calcularHorasPorSesion(datosCurso);
+
+    final int horasDictadas = (sesionesDictadas * horasPorSesion).clamp(
+      0,
+      intensidadHoras,
+    );
+    final int horasAsistidas = (sesionesAsistidas * horasPorSesion).clamp(
+      0,
+      intensidadHoras,
+    );
+    final int horasRestantes = (intensidadHoras - horasDictadas).clamp(
+      0,
+      intensidadHoras,
+    );
+
+    return _ResumenProgresoCurso(
+      horasAsistidas: horasAsistidas,
+      horasDictadas: horasDictadas,
+      horasRestantes: horasRestantes,
+    );
   }
 
   @override
@@ -212,9 +329,9 @@ class _EstadoHomeEstudiante extends State<HomeEstudiante> {
                   overflow: TextOverflow.ellipsis,
                 ),
                 const SizedBox(height: 4),
-                const Text(
-                  'Ingeniería de Sistemas',
-                  style: TextStyle(fontSize: 12, color: Colors.black54),
+                Text(
+                  _programaEstudiante,
+                  style: const TextStyle(fontSize: 12, color: Colors.black54),
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                 ),
@@ -287,15 +404,11 @@ class _EstadoHomeEstudiante extends State<HomeEstudiante> {
         return Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            // Fase 4: Detecta si alguna clase ya inició por horario o tiene sesión abierta
             if (inscripciones.isNotEmpty)
               _construirDetectorClasesEnCurso(inscripciones),
-
             const SizedBox(height: 8),
             _construirCabeceraCursos(),
             const SizedBox(height: 16),
-
-            // Fase 2: Listado dinámico de cursos activos
             if (inscripciones.isEmpty)
               _construirEstadoVacioCursos(
                 mensaje: 'Aún no estás inscrito en ningún curso activo. Cuando un docente te agregue, aparecerá aquí.',
@@ -307,8 +420,6 @@ class _EstadoHomeEstudiante extends State<HomeEstudiante> {
       },
     );
   }
-
-  // --- FASE 4: DETECCIÓN POR HORARIO ASIGNADO + SESIÓN ABIERTA ---
 
   String _normalizarTexto(String texto) {
     return texto
@@ -356,7 +467,6 @@ class _EstadoHomeEstudiante extends State<HomeEstudiante> {
   bool _estaEnHorarioDeClase(Map<String, dynamic> datosCurso) {
     final DateTime ahora = DateTime.now();
 
-    // 1. Verificar si hoy está dentro de diasSemana
     final dynamic rawDias = datosCurso['diasSemana'];
     if (rawDias is! List || rawDias.isEmpty) return false;
 
@@ -366,7 +476,6 @@ class _EstadoHomeEstudiante extends State<HomeEstudiante> {
     );
     if (!coincideDia) return false;
 
-    // 2. Verificar si la hora actual está dentro del rango de horario (ej. "12:00 PM - 02:00 PM (Tarde)")
     final String horarioRaw = (datosCurso['horario'] ?? '').toString();
     final String rangoLimpio = horarioRaw.split('(').first.trim();
     final List<String> partes = rangoLimpio.split('-');
@@ -409,7 +518,6 @@ class _EstadoHomeEstudiante extends State<HomeEstudiante> {
                 final bool registroAbierto =
                     sesionSnap.hasData && sesionSnap.data!.docs.isNotEmpty;
 
-                // Solo mostramos el banner si ya llegó la hora de clase O si el docente abrió sesión
                 if (!enHorario && !registroAbierto) {
                   return const SizedBox.shrink();
                 }
@@ -420,6 +528,35 @@ class _EstadoHomeEstudiante extends State<HomeEstudiante> {
                 final Map<String, dynamic>? datosSesion =
                     docSesion?.data() as Map<String, dynamic>?;
 
+                if (registroAbierto &&
+                    docSesion != null &&
+                    _documentoEstudiante.isNotEmpty) {
+                  return StreamBuilder<DocumentSnapshot>(
+                    stream: refCurso
+                        .collection('sesiones')
+                        .doc(docSesion.id)
+                        .collection('asistencias')
+                        .doc(_documentoEstudiante)
+                        .snapshots(),
+                    builder: (context, asistSnap) {
+                      final bool yaRegistrado =
+                          asistSnap.hasData && asistSnap.data!.exists;
+
+                      return Padding(
+                        padding: const EdgeInsets.only(bottom: 16),
+                        child: _construirTarjetaClaseEnCurso(
+                          cursoId: refCurso.id,
+                          sesionId: docSesion.id,
+                          datosCurso: datosCurso,
+                          datosSesion: datosSesion,
+                          registroAbierto: true,
+                          yaRegistrado: yaRegistrado,
+                        ),
+                      );
+                    },
+                  );
+                }
+
                 return Padding(
                   padding: const EdgeInsets.only(bottom: 16),
                   child: _construirTarjetaClaseEnCurso(
@@ -428,6 +565,7 @@ class _EstadoHomeEstudiante extends State<HomeEstudiante> {
                     datosCurso: datosCurso,
                     datosSesion: datosSesion,
                     registroAbierto: registroAbierto,
+                    yaRegistrado: false,
                   ),
                 );
               },
@@ -464,6 +602,7 @@ class _EstadoHomeEstudiante extends State<HomeEstudiante> {
     required Map<String, dynamic> datosCurso,
     required Map<String, dynamic>? datosSesion,
     required bool registroAbierto,
+    required bool yaRegistrado,
   }) {
     final String nombreAsignatura =
         datosCurso['nombreAsignatura'] ?? 'Asignatura en curso';
@@ -473,8 +612,16 @@ class _EstadoHomeEstudiante extends State<HomeEstudiante> {
     final String horarioLimpio = horarioCompleto.split('(').first.trim();
     final String docenteUid = datosCurso['docenteUid'] ?? '';
     final String textoTolerancia = (registroAbierto && datosSesion != null)
-        ? _calcularTextoTolerancia(datosSesion)
+        ? (yaRegistrado
+              ? 'Asistencia confirmada'
+              : _calcularTextoTolerancia(datosSesion))
         : 'Esperando al docente';
+
+    final bool puedeMarcar =
+        registroAbierto &&
+        !yaRegistrado &&
+        sesionId != null &&
+        datosSesion != null;
 
     return Container(
       decoration: BoxDecoration(
@@ -492,9 +639,11 @@ class _EstadoHomeEstudiante extends State<HomeEstudiante> {
         children: [
           Container(
             height: 6,
-            decoration: const BoxDecoration(
-              color: _colorEstudiante,
-              borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+            decoration: BoxDecoration(
+              color: yaRegistrado ? const Color(0xFF198754) : _colorEstudiante,
+              borderRadius: const BorderRadius.vertical(
+                top: Radius.circular(20),
+              ),
             ),
           ),
           Padding(
@@ -670,30 +819,39 @@ class _EstadoHomeEstudiante extends State<HomeEstudiante> {
                 ),
                 const SizedBox(height: 20),
 
-                // Estado del registro (abierto por el docente vs. clase iniciada en espera)
                 Container(
                   padding: const EdgeInsets.symmetric(
                     horizontal: 12,
                     vertical: 12,
                   ),
                   decoration: BoxDecoration(
-                    color: registroAbierto
-                        ? const Color(0xFFE8EAF6)
-                        : const Color(0xFFF3F4F6),
+                    color: yaRegistrado
+                        ? const Color(0xFFD1E7DD)
+                        : (registroAbierto
+                              ? const Color(0xFFE8EAF6)
+                              : const Color(0xFFF3F4F6)),
                     borderRadius: BorderRadius.circular(12),
                   ),
                   child: Row(
                     children: [
                       Icon(
-                        registroAbierto ? Icons.alarm : Icons.schedule,
+                        yaRegistrado
+                            ? Icons.check_circle_outline
+                            : (registroAbierto ? Icons.alarm : Icons.schedule),
                         size: 18,
-                        color: registroAbierto
-                            ? _colorEstudiante
-                            : Colors.black54,
+                        color: yaRegistrado
+                            ? const Color(0xFF0F5132)
+                            : (registroAbierto
+                                  ? _colorEstudiante
+                                  : Colors.black54),
                       ),
                       const SizedBox(width: 6),
                       Text(
-                        registroAbierto ? 'Registro abierto' : 'Clase iniciada',
+                        yaRegistrado
+                            ? 'Marcado'
+                            : (registroAbierto
+                                  ? 'Registro abierto'
+                                  : 'Clase iniciada'),
                         style: const TextStyle(
                           fontSize: 12,
                           fontWeight: FontWeight.bold,
@@ -708,9 +866,11 @@ class _EstadoHomeEstudiante extends State<HomeEstudiante> {
                           style: TextStyle(
                             fontSize: 11,
                             fontWeight: FontWeight.w600,
-                            color: registroAbierto
-                                ? _colorEstudiante
-                                : Colors.black54,
+                            color: yaRegistrado
+                                ? const Color(0xFF0F5132)
+                                : (registroAbierto
+                                      ? _colorEstudiante
+                                      : Colors.black54),
                           ),
                           maxLines: 2,
                           overflow: TextOverflow.ellipsis,
@@ -725,10 +885,7 @@ class _EstadoHomeEstudiante extends State<HomeEstudiante> {
                   width: double.infinity,
                   height: 54,
                   child: ElevatedButton(
-                    onPressed:
-                        (registroAbierto &&
-                            sesionId != null &&
-                            datosSesion != null)
+                    onPressed: puedeMarcar
                         ? () {
                             Navigator.push(
                               context,
@@ -745,7 +902,9 @@ class _EstadoHomeEstudiante extends State<HomeEstudiante> {
                         : null,
                     style: ElevatedButton.styleFrom(
                       backgroundColor: _colorEstudiante,
-                      disabledBackgroundColor: const Color(0xFFE5E7EB),
+                      disabledBackgroundColor: yaRegistrado
+                          ? const Color(0xFF198754)
+                          : const Color(0xFFE5E7EB),
                       shape: RoundedRectangleBorder(
                         borderRadius: BorderRadius.circular(14),
                       ),
@@ -755,23 +914,27 @@ class _EstadoHomeEstudiante extends State<HomeEstudiante> {
                       mainAxisAlignment: MainAxisAlignment.center,
                       children: [
                         Icon(
-                          registroAbierto
-                              ? Icons.near_me_outlined
-                              : Icons.lock_clock_outlined,
-                          color: registroAbierto
+                          yaRegistrado
+                              ? Icons.check_circle_rounded
+                              : (registroAbierto
+                                    ? Icons.near_me_outlined
+                                    : Icons.lock_clock_outlined),
+                          color: (yaRegistrado || registroAbierto)
                               ? Colors.white
                               : Colors.black45,
                           size: 20,
                         ),
                         const SizedBox(width: 8),
                         Text(
-                          registroAbierto
-                              ? 'Marcar Asistencia Ahora'
-                              : 'Registro aún no habilitado',
+                          yaRegistrado
+                              ? 'Asistencia ya registrada'
+                              : (registroAbierto
+                                    ? 'Marcar Asistencia Ahora'
+                                    : 'Registro aún no habilitado'),
                           style: TextStyle(
                             fontSize: 15,
                             fontWeight: FontWeight.bold,
-                            color: registroAbierto
+                            color: (yaRegistrado || registroAbierto)
                                 ? Colors.white
                                 : Colors.black54,
                           ),
@@ -788,7 +951,6 @@ class _EstadoHomeEstudiante extends State<HomeEstudiante> {
     );
   }
 
-  // --- FASE 2: LISTA DE CURSOS INSCRITOS ---
   Widget _construirListaCursos(List<QueryDocumentSnapshot> inscripciones) {
     return ListView.separated(
       shrinkWrap: true,
@@ -818,24 +980,50 @@ class _EstadoHomeEstudiante extends State<HomeEstudiante> {
                 ? (datosCurso['intensidadHoras'] as num).toInt()
                 : 36;
 
-            return GestureDetector(
-              onTap: () {
-                Navigator.push(
-                  context,
-                  MaterialPageRoute(
-                    builder: (_) => DetalleCursoEstudiante(
-                      cursoId: refCurso.id,
-                      datosCurso: datosCurso,
-                    ),
+            return StreamBuilder<QuerySnapshot>(
+              stream: refCurso.collection('sesiones').snapshots(),
+              builder: (context, sesionesSnap) {
+                final List<QueryDocumentSnapshot> sesionesDocs =
+                    sesionesSnap.data?.docs ?? [];
+
+                return FutureBuilder<_ResumenProgresoCurso>(
+                  future: _calcularProgresoCurso(
+                    refCurso: refCurso,
+                    sesionesDocs: sesionesDocs,
+                    intensidadHoras: intensidadHoras,
                   ),
+                  builder: (context, progresoSnap) {
+                    final _ResumenProgresoCurso progreso =
+                        progresoSnap.data ??
+                        _ResumenProgresoCurso(
+                          horasAsistidas: 0,
+                          horasDictadas: 0,
+                          horasRestantes: intensidadHoras,
+                        );
+
+                    return GestureDetector(
+                      onTap: () {
+                        Navigator.push(
+                          context,
+                          MaterialPageRoute(
+                            builder: (_) => DetalleCursoEstudiante(
+                              cursoId: refCurso.id,
+                              datosCurso: datosCurso,
+                            ),
+                          ),
+                        );
+                      },
+                      child: _construirTarjetaCursoDinamica(
+                        nombreAsignatura: nombreAsignatura,
+                        salon: salon,
+                        grupo: grupo,
+                        intensidadHoras: intensidadHoras,
+                        progreso: progreso,
+                      ),
+                    );
+                  },
                 );
               },
-              child: _construirTarjetaCursoDinamica(
-                nombreAsignatura: nombreAsignatura,
-                salon: salon,
-                grupo: grupo,
-                intensidadHoras: intensidadHoras,
-              ),
             );
           },
         );
@@ -901,8 +1089,35 @@ class _EstadoHomeEstudiante extends State<HomeEstudiante> {
     required String salon,
     required String grupo,
     required int intensidadHoras,
+    required _ResumenProgresoCurso progreso,
   }) {
     final int metaMinima = (intensidadHoras * 0.8).ceil();
+    final double porcentajeBarra = intensidadHoras > 0
+        ? (progreso.horasAsistidas / intensidadHoras).clamp(0.0, 1.0)
+        : 0.0;
+
+    final bool enRiesgoIrreversible =
+        (progreso.horasAsistidas + progreso.horasRestantes) < metaMinima;
+    final bool bajoPorcentaje =
+        progreso.horasDictadas > 0 &&
+        (progreso.horasAsistidas / progreso.horasDictadas) < 0.8;
+
+    String textoBadge = 'Al día / Cumple';
+    Color colorBadgeFondo = const Color(0xFFD1E7DD);
+    Color colorBadgeTexto = const Color(0xFF0F5132);
+    Color colorBarra = const Color(0xFF198754);
+
+    if (enRiesgoIrreversible) {
+      textoBadge = 'Riesgo por fallas';
+      colorBadgeFondo = const Color(0xFFFDECEE);
+      colorBadgeTexto = _colorEstudiante;
+      colorBarra = _colorEstudiante;
+    } else if (bajoPorcentaje) {
+      textoBadge = 'En riesgo (<80%)';
+      colorBadgeFondo = const Color(0xFFFEF3C7);
+      colorBadgeTexto = const Color(0xFFB45309);
+      colorBarra = const Color(0xFFD97706);
+    }
 
     return Container(
       padding: const EdgeInsets.all(16),
@@ -968,20 +1183,20 @@ class _EstadoHomeEstudiante extends State<HomeEstudiante> {
                   vertical: 6,
                 ),
                 decoration: BoxDecoration(
-                  color: const Color(0xFFD1E7DD),
+                  color: colorBadgeFondo,
                   borderRadius: BorderRadius.circular(16),
                 ),
-                child: const Row(
+                child: Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    Icon(Icons.circle, size: 8, color: Color(0xFF0F5132)),
-                    SizedBox(width: 6),
+                    Icon(Icons.circle, size: 8, color: colorBadgeTexto),
+                    const SizedBox(width: 6),
                     Text(
-                      'Al día / Cumple',
+                      textoBadge,
                       style: TextStyle(
                         fontSize: 11,
                         fontWeight: FontWeight.bold,
-                        color: Color(0xFF0F5132),
+                        color: colorBadgeTexto,
                       ),
                     ),
                   ],
@@ -1004,7 +1219,7 @@ class _EstadoHomeEstudiante extends State<HomeEstudiante> {
               const SizedBox(width: 8),
               Flexible(
                 child: Text(
-                  '0 / $intensidadHoras hrs',
+                  '${progreso.horasAsistidas} / $intensidadHoras hrs',
                   textAlign: TextAlign.right,
                   style: const TextStyle(
                     fontSize: 12,
@@ -1017,9 +1232,9 @@ class _EstadoHomeEstudiante extends State<HomeEstudiante> {
           ),
           const SizedBox(height: 8),
           LinearProgressIndicator(
-            value: 0.0,
+            value: porcentajeBarra,
             backgroundColor: const Color(0xFFE5E7EB),
-            valueColor: const AlwaysStoppedAnimation<Color>(Color(0xFF198754)),
+            valueColor: AlwaysStoppedAnimation<Color>(colorBarra),
             minHeight: 6,
             borderRadius: BorderRadius.circular(4),
           ),
@@ -1036,7 +1251,7 @@ class _EstadoHomeEstudiante extends State<HomeEstudiante> {
               const SizedBox(width: 8),
               Expanded(
                 child: Text(
-                  'Restan $intensidadHoras hrs por dictar',
+                  'Restan ${progreso.horasRestantes} hrs por dictar',
                   textAlign: TextAlign.right,
                   style: const TextStyle(fontSize: 11, color: Colors.black54),
                 ),
@@ -1067,7 +1282,7 @@ class _EstadoHomeEstudiante extends State<HomeEstudiante> {
               ),
               SizedBox(height: 4),
               Text(
-                'Mínimo reglamentario: 80% de 36 horas lectivas',
+                'Mínimo reglamentario: 80% de asistencia semestral',
                 style: TextStyle(
                   fontSize: 12,
                   fontWeight: FontWeight.w600,
@@ -1093,4 +1308,16 @@ class _EstadoHomeEstudiante extends State<HomeEstudiante> {
       ],
     );
   }
+}
+
+class _ResumenProgresoCurso {
+  final int horasAsistidas;
+  final int horasDictadas;
+  final int horasRestantes;
+
+  const _ResumenProgresoCurso({
+    required this.horasAsistidas,
+    required this.horasDictadas,
+    required this.horasRestantes,
+  });
 }

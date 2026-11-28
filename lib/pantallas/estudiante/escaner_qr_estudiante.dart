@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
-import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:mobile_scanner/mobile_scanner.dart';
 
+import '../../servicios/servicio_asistencia.dart';
 import 'asistencia_estudiante.dart';
 
 class EscanerQrEstudiante extends StatefulWidget {
@@ -61,42 +61,31 @@ class _EstadoEscanerQrEstudiante extends State<EscanerQrEstudiante> {
     setState(() => _procesando = true);
     await _camaraController.stop();
 
-    final String codigoSesion = (widget.datosSesion['codigoQR'] ?? '')
-        .toString()
-        .trim();
+    final ResultadoAsistencia resultado =
+        await ServicioAsistencia.registrarAsistencia(
+          cursoId: widget.cursoId,
+          sesionId: widget.sesionId,
+          codigoIngresado: valorLeido,
+          metodo: 'qr',
+        );
 
-    // Validar si el QR corresponde a la sesión abierta
-    if (codigoSesion.isNotEmpty && valorLeido != codigoSesion) {
-      if (!mounted) return;
-      _mostrarDialogoErrorQR();
+    if (!mounted) return;
+
+    if (!resultado.exito) {
+      _mostrarDialogoErrorQR(resultado.mensaje);
       return;
     }
 
-    // Calcular puntualidad según tolerancia de la sesión
-    final DateTime ahora = DateTime.now();
-    bool fueTardanza = false;
-    final int toleranciaMin = (widget.datosSesion['tolerancia'] is num)
-        ? (widget.datosSesion['tolerancia'] as num).toInt()
-        : 15;
-
-    if (widget.datosSesion['horaInicioRegistro'] is Timestamp) {
-      final DateTime inicio =
-          (widget.datosSesion['horaInicioRegistro'] as Timestamp).toDate();
-      final DateTime limite = inicio.add(Duration(minutes: toleranciaMin));
-      fueTardanza = ahora.isAfter(limite);
-    }
-
-    // NOTA: Aquí conectaremos la escritura en Firestore cuando definamos el esquema de asistencias
-
-    if (!mounted) return;
     _mostrarConfirmacionExito(
-      horaMarcacion: _formatearHora12h(ahora),
-      fueTardanza: fueTardanza,
-      toleranciaMin: toleranciaMin,
+      horaMarcacion: _formatearHora12h(
+        resultado.horaMarcacion ?? DateTime.now(),
+      ),
+      fueRetardo: resultado.fueRetardo,
+      toleranciaMin: resultado.toleranciaMin,
     );
   }
 
-  void _mostrarDialogoErrorQR() {
+  void _mostrarDialogoErrorQR(String detalleError) {
     showDialog(
       context: context,
       barrierDismissible: false,
@@ -108,15 +97,19 @@ class _EstadoEscanerQrEstudiante extends State<EscanerQrEstudiante> {
             SizedBox(width: 8),
             Expanded(
               child: Text(
-                'Código QR no válido',
+                'No se pudo validar el QR',
                 style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
               ),
             ),
           ],
         ),
-        content: const Text(
-          'El código escaneado no coincide con la sesión activa. Puedes volver a intentar o ingresar el token numérico de 6 dígitos.',
-          style: TextStyle(fontSize: 13, color: Colors.black87, height: 1.4),
+        content: Text(
+          detalleError,
+          style: const TextStyle(
+            fontSize: 13,
+            color: Colors.black87,
+            height: 1.4,
+          ),
         ),
         actions: [
           TextButton(
@@ -142,7 +135,7 @@ class _EstadoEscanerQrEstudiante extends State<EscanerQrEstudiante> {
               ),
             ),
             child: const Text(
-              'Ingresar Código',
+              'Ingresar Token',
               style: TextStyle(color: Colors.white),
             ),
           ),
@@ -153,7 +146,7 @@ class _EstadoEscanerQrEstudiante extends State<EscanerQrEstudiante> {
 
   void _mostrarConfirmacionExito({
     required String horaMarcacion,
-    required bool fueTardanza,
+    required bool fueRetardo,
     required int toleranciaMin,
   }) {
     final String nombreAsignatura =
@@ -171,7 +164,7 @@ class _EstadoEscanerQrEstudiante extends State<EscanerQrEstudiante> {
             Container(
               padding: const EdgeInsets.all(16),
               decoration: BoxDecoration(
-                color: fueTardanza
+                color: fueRetardo
                     ? const Color(0xFFFDECEE)
                     : const Color(0xFFD1E7DD),
                 shape: BoxShape.circle,
@@ -179,19 +172,19 @@ class _EstadoEscanerQrEstudiante extends State<EscanerQrEstudiante> {
               child: Icon(
                 Icons.check_circle_rounded,
                 size: 48,
-                color: fueTardanza ? _colorEstudiante : _colorVerdeOscuro,
+                color: fueRetardo ? _colorEstudiante : _colorVerdeOscuro,
               ),
             ),
             const SizedBox(height: 16),
             Text(
-              fueTardanza
-                  ? '¡Asistencia registrada con tardanza!'
+              fueRetardo
+                  ? '¡Asistencia registrada con retardo!'
                   : '¡Asistencia registrada a tiempo!',
               textAlign: TextAlign.center,
               style: TextStyle(
                 fontSize: 18,
                 fontWeight: FontWeight.bold,
-                color: fueTardanza ? _colorEstudiante : _colorVerdeOscuro,
+                color: fueRetardo ? _colorEstudiante : _colorVerdeOscuro,
               ),
             ),
             const SizedBox(height: 8),
@@ -206,7 +199,7 @@ class _EstadoEscanerQrEstudiante extends State<EscanerQrEstudiante> {
             ),
             const SizedBox(height: 6),
             Text(
-              fueTardanza
+              fueRetardo
                   ? '$horaMarcacion • Fuera de los $toleranciaMin min de tolerancia'
                   : '$horaMarcacion • Dentro de la tolerancia de $toleranciaMin min',
               textAlign: TextAlign.center,
@@ -222,7 +215,7 @@ class _EstadoEscanerQrEstudiante extends State<EscanerQrEstudiante> {
                   Navigator.pop(context);
                 },
                 style: ElevatedButton.styleFrom(
-                  backgroundColor: fueTardanza
+                  backgroundColor: fueRetardo
                       ? _colorEstudiante
                       : _colorVerdeOscuro,
                   shape: RoundedRectangleBorder(
@@ -295,10 +288,8 @@ class _EstadoEscanerQrEstudiante extends State<EscanerQrEstudiante> {
       ),
       body: Stack(
         children: [
-          // Vista de cámara en tiempo real
           MobileScanner(controller: _camaraController, onDetect: _alDetectarQR),
 
-          // Marco visual central para apuntar al QR
           Center(
             child: Container(
               width: 250,
@@ -310,7 +301,27 @@ class _EstadoEscanerQrEstudiante extends State<EscanerQrEstudiante> {
             ),
           ),
 
-          // Instrucción superior
+          if (_procesando)
+            Container(
+              color: Colors.black.withValues(alpha: 0.55),
+              child: const Center(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    CircularProgressIndicator(color: Colors.white),
+                    SizedBox(height: 12),
+                    Text(
+                      'Validando asistencia...',
+                      style: TextStyle(
+                        color: Colors.white,
+                        fontWeight: FontWeight.bold,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+
           Positioned(
             top: 24,
             left: 24,
@@ -329,7 +340,6 @@ class _EstadoEscanerQrEstudiante extends State<EscanerQrEstudiante> {
             ),
           ),
 
-          // Tarjeta inferior de respaldo manual si falla el QR
           Positioned(
             left: 16,
             right: 16,
@@ -369,7 +379,7 @@ class _EstadoEscanerQrEstudiante extends State<EscanerQrEstudiante> {
                       width: double.infinity,
                       height: 46,
                       child: ElevatedButton.icon(
-                        onPressed: _irARespaldoManual,
+                        onPressed: _procesando ? null : _irARespaldoManual,
                         style: ElevatedButton.styleFrom(
                           backgroundColor: _colorEstudiante,
                           shape: RoundedRectangleBorder(

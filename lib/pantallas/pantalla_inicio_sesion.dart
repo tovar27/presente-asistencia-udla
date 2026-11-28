@@ -2,11 +2,13 @@ import 'package:flutter/material.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 
+import '../servicios/preferencias_sesion.dart';
 import 'docente/registro_docente.dart';
-import 'estudiante/registro_estudiante.dart';
-import 'recuperar_clave/recuperar_clave_paso1.dart';
 import 'docente/navegacion_docente.dart';
+import 'estudiante/registro_estudiante.dart';
+import 'estudiante/registro_estudiante_paso2.dart';
 import 'estudiante/navegacion_estudiante.dart';
+import 'recuperar_clave/recuperar_clave_paso1.dart';
 import 'recuperar_cuenta/recuperar_cuenta.dart';
 
 class PantallaInicioSesion extends StatefulWidget {
@@ -17,36 +19,28 @@ class PantallaInicioSesion extends StatefulWidget {
 }
 
 class _EstadoPantallaInicioSesion extends State<PantallaInicioSesion> {
-  // Rol elegido en el selector: 'docente' o 'estudiante'
   String _rolSeleccionado = 'docente';
 
-  // Controladores para leer lo que el usuario escribe
   final TextEditingController _controladorCorreo = TextEditingController();
   final TextEditingController _controladorClave = TextEditingController();
 
-  // Controla si la contraseña se ve u oculta
   bool _ocultarClave = true;
-
-  // Controla la casilla "Recordar sesión"
   bool _recordarSesion = true;
-  // Indica si se está validando el inicio de sesión
   bool _cargando = false;
 
   static const Color _colorDocente = Color(0xFF00382A);
   static const Color _colorEstudiante = Color(0xFFB02A37);
   static const Color _colorError = Color(0xFFB3261E);
 
-  // Color que cambia según el rol seleccionado
   Color get _colorDelRol =>
       _rolSeleccionado == 'docente' ? _colorDocente : _colorEstudiante;
 
-  // El correo es válido solo si pertenece al dominio institucional
+  /// Restringe el acceso exclusivamente a correos institucionales @udla.edu.co.
   bool get _correoValido {
     final String correo = _controladorCorreo.text.trim().toLowerCase();
     return RegExp(r'^[a-z0-9._\-+]+@udla\.edu\.co$').hasMatch(correo);
   }
 
-  // El error se muestra solo si ya escribió algo y no es válido
   bool get _mostrarErrorCorreo =>
       _controladorCorreo.text.trim().isNotEmpty && !_correoValido;
 
@@ -57,24 +51,25 @@ class _EstadoPantallaInicioSesion extends State<PantallaInicioSesion> {
     super.dispose();
   }
 
-  // Paso 1: autenticar con correo y contraseña; devuelve el UID
-  Future<String> _autenticar() async {
+  Future<User> _autenticar() async {
     final UserCredential credencial = await FirebaseAuth.instance
         .signInWithEmailAndPassword(
           email: _controladorCorreo.text.trim().toLowerCase(),
           password: _controladorClave.text,
         );
-    return credencial.user!.uid;
+    await credencial.user!.reload();
+    return FirebaseAuth.instance.currentUser!;
   }
 
-  // Paso 2: leer el documento del usuario (su ID es el UID)
-  Future<Map<String, dynamic>?> _leerDatosUsuario(String uid) async {
-    final DocumentSnapshot<Map<String, dynamic>> documento =
-        await FirebaseFirestore.instance.collection('usuarios').doc(uid).get();
+  /// Consulta el documento usuarios/{uid} donde reside el rol y estado de activación.
+  Future<dynamic> _leerDatosUsuario(String uid) async {
+    final documento = await FirebaseFirestore.instance
+        .collection('usuarios')
+        .doc(uid)
+        .get();
     return documento.data();
   }
 
-  // Paso 3: inicio de sesión completo
   Future<void> _intentarIniciarSesion() async {
     if (!_correoValido || _controladorClave.text.isEmpty) {
       _mostrarMensaje(
@@ -85,10 +80,22 @@ class _EstadoPantallaInicioSesion extends State<PantallaInicioSesion> {
     }
     setState(() => _cargando = true);
     try {
-      final String uid = await _autenticar();
-      final Map<String, dynamic>? datos = await _leerDatosUsuario(uid);
-      final String? rolGuardado = datos?['rol'];
+      final User usuario = await _autenticar();
+      final Map<String, dynamic>? datos = await _leerDatosUsuario(usuario.uid);
 
+      if (datos == null) {
+        await FirebaseAuth.instance.signOut();
+        _mostrarMensaje(
+          'No se encontró un perfil asociado a esta cuenta.',
+          esError: true,
+        );
+        return;
+      }
+
+      final String? rolGuardado = datos['rol'] as String?;
+      final String estadoCuenta = (datos['estado'] as String?) ?? 'pendiente';
+
+      // Evita que un estudiante entre al panel docente o viceversa.
       if (rolGuardado != _rolSeleccionado) {
         await FirebaseAuth.instance.signOut();
         _mostrarMensaje(
@@ -98,30 +105,43 @@ class _EstadoPantallaInicioSesion extends State<PantallaInicioSesion> {
         return;
       }
 
-      // VALIDACIÓN CRÍTICA DEL ESTADO DEL CORREO (APAGADA TEMPORALMENTE PARA PRUEBAS)
-      /* 
-      User? usuarioActual = FirebaseAuth.instance.currentUser;
-      if (usuarioActual != null && !usuarioActual.emailVerified) {
-        await FirebaseAuth.instance.signOut();
-        _mostrarMensaje(
-          'Debes verificar tu correo institucional antes de ingresar.',
-          esError: true,
-        );
-        return;
+      // Bloquea el acceso al panel principal si el correo aún no ha sido verificado.
+      if (!usuario.emailVerified) {
+        if (rolGuardado == 'estudiante') {
+          if (!mounted) return;
+          Navigator.push(
+            context,
+            MaterialPageRoute(
+              builder: (context) => RegistroEstudiantePaso2(
+                correo: _controladorCorreo.text.trim().toLowerCase(),
+              ),
+            ),
+          );
+          return;
+        } else {
+          await usuario.sendEmailVerification();
+          await FirebaseAuth.instance.signOut();
+          _mostrarMensaje(
+            'Tu correo docente aún no está verificado. Te reenviamos el enlace de activación.',
+            esError: true,
+          );
+          return;
+        }
       }
-      */
 
-      // Actualizamos estado si estaba pendiente en la base de datos
-      if (datos?['estado'] == 'pendiente') {
-        await FirebaseFirestore.instance.collection('usuarios').doc(uid).update(
-          {'estado': 'activo'},
-        );
+      // Si el enlace ya fue confirmado en Auth pero Firestore seguía en 'pendiente', lo activa.
+      if (estadoCuenta != 'activo') {
+        await FirebaseFirestore.instance
+            .collection('usuarios')
+            .doc(usuario.uid)
+            .update({'estado': 'activo'});
       }
 
-      _mostrarMensaje('Bienvenido, ${datos?['nombre'] ?? ''} ($rolGuardado)');
+      await PreferenciasSesion.guardarRecordarSesion(_recordarSesion);
+
+      _mostrarMensaje('Bienvenido, ${datos['nombre'] ?? ''} ($rolGuardado)');
 
       if (!mounted) return;
-
       if (rolGuardado == 'docente') {
         Navigator.pushReplacement(
           context,
@@ -136,13 +156,15 @@ class _EstadoPantallaInicioSesion extends State<PantallaInicioSesion> {
     } on FirebaseAuthException catch (e) {
       _mostrarMensaje(_traducirErrorAuth(e.code), esError: true);
     } on FirebaseException {
-      _mostrarMensaje('No se pudo leer el rol del usuario.', esError: true);
+      _mostrarMensaje(
+        'No se pudo validar el perfil en la base de datos.',
+        esError: true,
+      );
     } finally {
       if (mounted) setState(() => _cargando = false);
     }
   }
 
-  // Aviso inferior: del color del rol, o rojo si es un error
   void _mostrarMensaje(String texto, {bool esError = false}) {
     if (!mounted) return;
     ScaffoldMessenger.of(context)
@@ -155,7 +177,6 @@ class _EstadoPantallaInicioSesion extends State<PantallaInicioSesion> {
       );
   }
 
-  // Traduce los códigos de error de Firebase Authentication
   String _traducirErrorAuth(String codigo) {
     switch (codigo) {
       case 'invalid-credential':
@@ -173,6 +194,15 @@ class _EstadoPantallaInicioSesion extends State<PantallaInicioSesion> {
       default:
         return 'No se pudo iniciar sesión. Intenta de nuevo.';
     }
+  }
+
+  void _abrirRecuperarClave() {
+    Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (context) => RecuperarClavePaso1(rol: _rolSeleccionado),
+      ),
+    );
   }
 
   @override
@@ -224,7 +254,6 @@ class _EstadoPantallaInicioSesion extends State<PantallaInicioSesion> {
     );
   }
 
-  // Logo de la aplicación con un indicador que cambia de color según el rol
   Widget _construirLogo() {
     return Stack(
       clipBehavior: Clip.none,
@@ -260,7 +289,6 @@ class _EstadoPantallaInicioSesion extends State<PantallaInicioSesion> {
     );
   }
 
-  // Tarjeta blanca que contiene el formulario de acceso
   Widget _construirTarjeta() {
     return Container(
       padding: const EdgeInsets.all(16),
@@ -309,7 +337,6 @@ class _EstadoPantallaInicioSesion extends State<PantallaInicioSesion> {
     );
   }
 
-  // Selector con las dos opciones de rol
   Widget _construirSelectorRol() {
     return Container(
       padding: const EdgeInsets.all(4),
@@ -334,7 +361,6 @@ class _EstadoPantallaInicioSesion extends State<PantallaInicioSesion> {
     );
   }
 
-  // Cada opción del selector; la seleccionada se pinta con el color del rol
   Widget _construirOpcionRol({
     required String rol,
     required String texto,
@@ -380,7 +406,6 @@ class _EstadoPantallaInicioSesion extends State<PantallaInicioSesion> {
     );
   }
 
-  // Campo del correo institucional con validación del dominio
   Widget _construirCampoCorreo() {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -447,7 +472,6 @@ class _EstadoPantallaInicioSesion extends State<PantallaInicioSesion> {
     );
   }
 
-  // Campo de la contraseña con el ícono del ojo
   Widget _construirCampoClave() {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -482,7 +506,6 @@ class _EstadoPantallaInicioSesion extends State<PantallaInicioSesion> {
     );
   }
 
-  // Estilo común de los campos de texto
   InputDecoration _decoracionCampo({
     required String sugerencia,
     required IconData iconoInicial,
@@ -512,7 +535,6 @@ class _EstadoPantallaInicioSesion extends State<PantallaInicioSesion> {
     );
   }
 
-  // Casilla "Recordar sesión" y enlace de contraseña olvidada
   Widget _construirFilaRecordar() {
     return Row(
       mainAxisAlignment: MainAxisAlignment.spaceBetween,
@@ -540,32 +562,20 @@ class _EstadoPantallaInicioSesion extends State<PantallaInicioSesion> {
         const SizedBox(width: 8),
         Flexible(
           child: TextButton(
-            onPressed: _cargando ? null : () {},
+            onPressed: _cargando ? null : _abrirRecuperarClave,
             style: TextButton.styleFrom(
               padding: EdgeInsets.zero,
               minimumSize: Size.zero,
               tapTargetSize: MaterialTapTargetSize.shrinkWrap,
             ),
-            child: GestureDetector(
-              onTap: () {
-                Navigator.push(
-                  context,
-                  MaterialPageRoute(
-                    // Asegúrate de que tu variable de rol se llame así, o cámbiala por la que usas
-                    builder: (context) =>
-                        RecuperarClavePaso1(rol: _rolSeleccionado),
-                  ),
-                );
-              },
-              child: FittedBox(
-                fit: BoxFit.scaleDown,
-                child: Text(
-                  '¿Olvidaste tu contraseña?',
-                  style: TextStyle(
-                    fontSize: 13,
-                    fontWeight: FontWeight.w700,
-                    color: _colorDelRol,
-                  ),
+            child: FittedBox(
+              fit: BoxFit.scaleDown,
+              child: Text(
+                '¿Olvidaste tu contraseña?',
+                style: TextStyle(
+                  fontSize: 13,
+                  fontWeight: FontWeight.w700,
+                  color: _colorDelRol,
                 ),
               ),
             ),
@@ -575,7 +585,6 @@ class _EstadoPantallaInicioSesion extends State<PantallaInicioSesion> {
     );
   }
 
-  // Botón principal; su color y texto dependen del rol seleccionado
   Widget _construirBotonIngreso() {
     final String nombreRol = _rolSeleccionado == 'docente'
         ? 'Docente'
@@ -625,22 +634,23 @@ class _EstadoPantallaInicioSesion extends State<PantallaInicioSesion> {
     );
   }
 
-  // Enlaces de recuperación de cuenta y de registro
   Widget _construirEnlacesAyuda() {
     return Column(
       children: [
         _construirLineaEnlace(
           '¿Problemas de ingreso? ',
           'Recuperar cuenta',
-          () {
-            Navigator.push(
-              context,
-              MaterialPageRoute(
-                builder: (context) =>
-                    RecuperarCuentaScreen(rol: _rolSeleccionado),
-              ),
-            );
-          },
+          _cargando
+              ? () {}
+              : () {
+                  Navigator.push(
+                    context,
+                    MaterialPageRoute(
+                      builder: (context) =>
+                          RecuperarCuentaScreen(rol: _rolSeleccionado),
+                    ),
+                  );
+                },
         ),
         const SizedBox(height: 16),
         const Divider(color: Color(0xFFE5E7EB)),
@@ -652,7 +662,6 @@ class _EstadoPantallaInicioSesion extends State<PantallaInicioSesion> {
               MaterialPageRoute(builder: (context) => const RegistroDocente()),
             );
           } else {
-            // AHORA SÍ CONECTAMOS AL ESTUDIANTE
             Navigator.push(
               context,
               MaterialPageRoute(
@@ -665,7 +674,6 @@ class _EstadoPantallaInicioSesion extends State<PantallaInicioSesion> {
     );
   }
 
-  // Línea de texto con una parte resaltada del color del rol (AHORA ES CLICKEABLE)
   Widget _construirLineaEnlace(
     String textoNormal,
     String textoEnlace,
@@ -673,14 +681,10 @@ class _EstadoPantallaInicioSesion extends State<PantallaInicioSesion> {
   ) {
     return Center(
       child: InkWell(
-        // InkWell da un efecto visual de "toque" (splash) y agranda el área táctil
         onTap: alPresionar,
         borderRadius: BorderRadius.circular(4),
         child: Padding(
-          padding: const EdgeInsets.symmetric(
-            vertical: 8.0,
-            horizontal: 16.0,
-          ), // Área de toque más grande
+          padding: const EdgeInsets.symmetric(vertical: 8.0, horizontal: 16.0),
           child: Text.rich(
             textAlign: TextAlign.center,
             TextSpan(

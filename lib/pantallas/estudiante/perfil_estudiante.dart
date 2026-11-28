@@ -192,6 +192,100 @@ class _EstadoPerfilEstudiante extends State<PerfilEstudiante> {
         .join(' ');
   }
 
+  Future<_MetricasGlobalesEstudiante> _calcularMetricasGlobales({
+    required String documento,
+    required List<QueryDocumentSnapshot> inscripciones,
+  }) async {
+    if (documento.isEmpty || inscripciones.isEmpty) {
+      return const _MetricasGlobalesEstudiante(
+        porcentajePuntualidad: 0,
+        clasesAsistidas: 0,
+        clasesComputables: 0,
+        faltasNoJustificadas: 0,
+      );
+    }
+
+    final Set<String> cursosVistos = {};
+    final List<DocumentReference> refsCursos = [];
+    for (final doc in inscripciones) {
+      final DocumentReference? ref = doc.reference.parent.parent;
+      if (ref != null && cursosVistos.add(ref.id)) {
+        refsCursos.add(ref);
+      }
+    }
+
+    int presentes = 0;
+    int retardos = 0;
+    int justificadas = 0;
+    int ausentes = 0;
+
+    for (final refCurso in refsCursos) {
+      final QuerySnapshot sesionesSnap = await refCurso
+          .collection('sesiones')
+          .get();
+
+      for (final sesionDoc in sesionesSnap.docs) {
+        final Map<String, dynamic> dataSesion =
+            sesionDoc.data() as Map<String, dynamic>;
+        final String estadoSesion = (dataSesion['estado'] ?? '')
+            .toString()
+            .toLowerCase();
+        final bool esActiva =
+            estadoSesion == 'activa' ||
+            estadoSesion == 'abierta' ||
+            estadoSesion == 'pausado';
+
+        final DocumentSnapshot asistSnap = await sesionDoc.reference
+            .collection('asistencias')
+            .doc(documento)
+            .get();
+
+        String estadoEstudiante = '';
+        if (asistSnap.exists) {
+          final Map<String, dynamic> aData =
+              asistSnap.data() as Map<String, dynamic>;
+          estadoEstudiante = (aData['estado'] ?? 'presente')
+              .toString()
+              .toLowerCase();
+        } else if (dataSesion['registrosAsistencia'] is Map) {
+          final Map<dynamic, dynamic> manualMap =
+              dataSesion['registrosAsistencia'] as Map<dynamic, dynamic>;
+          if (manualMap.containsKey(documento)) {
+            final dynamic val = manualMap[documento];
+            estadoEstudiante =
+                (val is Map ? (val['estado'] ?? '') : val.toString())
+                    .toLowerCase();
+          }
+        }
+
+        if (estadoEstudiante == 'presente' || estadoEstudiante == 'asistio') {
+          presentes++;
+        } else if (estadoEstudiante == 'retardo' ||
+            estadoEstudiante == 'tardanza') {
+          retardos++;
+        } else if (estadoEstudiante == 'justificada' ||
+            estadoEstudiante == 'excusa') {
+          justificadas++;
+        } else if (!esActiva) {
+          ausentes++;
+        }
+      }
+    }
+
+    final int asistidasTotales = presentes + retardos + justificadas;
+    final int computables = asistidasTotales + ausentes;
+    final int porcentajePuntualidad = computables > 0
+        ? ((presentes * 100) / computables).round()
+        : 0;
+
+    return _MetricasGlobalesEstudiante(
+      porcentajePuntualidad: porcentajePuntualidad,
+      clasesAsistidas: asistidasTotales,
+      clasesComputables: computables,
+      faltasNoJustificadas: ausentes,
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     if (_usuarioActual == null) {
@@ -250,7 +344,6 @@ class _EstadoPerfilEstudiante extends State<PerfilEstudiante> {
                 ? datos['alertasClases'] as bool
                 : true;
 
-            // Si código o programa no están en usuarios/{uid}, los consultamos desde su ficha en estudiantes
             return FutureBuilder<QuerySnapshot>(
               future:
                   (codigoDirecto.isEmpty || programaDirecto.isEmpty) &&
@@ -297,7 +390,7 @@ class _EstadoPerfilEstudiante extends State<PerfilEstudiante> {
                         correo: correo,
                       ),
                       const SizedBox(height: 16),
-                      _construirFilaMetricas(),
+                      _construirFilaMetricasDinamica(documento: documento),
                       const SizedBox(height: 16),
                       _construirTarjetaDatosInstitucionales(
                         codigoEstudiantil: codigoFinal,
@@ -615,13 +708,54 @@ class _EstadoPerfilEstudiante extends State<PerfilEstudiante> {
     );
   }
 
-  Widget _construirFilaMetricas() {
-    // Contadores preparados en 0 hasta conectar la estructura de asistencias
+  Widget _construirFilaMetricasDinamica({required String documento}) {
+    if (documento.isEmpty) {
+      return _construirFilaMetricas(
+        const _MetricasGlobalesEstudiante(
+          porcentajePuntualidad: 0,
+          clasesAsistidas: 0,
+          clasesComputables: 0,
+          faltasNoJustificadas: 0,
+        ),
+      );
+    }
+
+    return StreamBuilder<QuerySnapshot>(
+      stream: FirebaseFirestore.instance
+          .collectionGroup('estudiantes')
+          .where('documento', isEqualTo: documento)
+          .snapshots(),
+      builder: (context, inscSnap) {
+        final List<QueryDocumentSnapshot> inscripciones =
+            inscSnap.data?.docs ?? [];
+
+        return FutureBuilder<_MetricasGlobalesEstudiante>(
+          future: _calcularMetricasGlobales(
+            documento: documento,
+            inscripciones: inscripciones,
+          ),
+          builder: (context, metricasSnap) {
+            final _MetricasGlobalesEstudiante metricas =
+                metricasSnap.data ??
+                const _MetricasGlobalesEstudiante(
+                  porcentajePuntualidad: 0,
+                  clasesAsistidas: 0,
+                  clasesComputables: 0,
+                  faltasNoJustificadas: 0,
+                );
+            return _construirFilaMetricas(metricas);
+          },
+        );
+      },
+    );
+  }
+
+  Widget _construirFilaMetricas(_MetricasGlobalesEstudiante metricas) {
     return Row(
       children: [
         _construirTarjetaMetricaIndividual(
           icono: Icons.speed_outlined,
-          valor: '0%',
+          valor: '${metricas.porcentajePuntualidad}%',
           colorValor: Colors.black87,
           titulo: 'Puntualidad',
           subtitulo: 'Promedio ciclo',
@@ -629,7 +763,7 @@ class _EstadoPerfilEstudiante extends State<PerfilEstudiante> {
         const SizedBox(width: 10),
         _construirTarjetaMetricaIndividual(
           icono: Icons.event_available_outlined,
-          valor: '0/0',
+          valor: '${metricas.clasesAsistidas}/${metricas.clasesComputables}',
           colorValor: Colors.black87,
           titulo: 'Clases',
           subtitulo: 'Asistidas',
@@ -637,7 +771,7 @@ class _EstadoPerfilEstudiante extends State<PerfilEstudiante> {
         const SizedBox(width: 10),
         _construirTarjetaMetricaIndividual(
           icono: Icons.warning_amber_rounded,
-          valor: '0',
+          valor: '${metricas.faltasNoJustificadas}',
           colorValor: _colorEstudiante,
           titulo: 'Faltas',
           subtitulo: 'No justificadas',
@@ -1111,4 +1245,18 @@ class _EstadoPerfilEstudiante extends State<PerfilEstudiante> {
       ),
     );
   }
+}
+
+class _MetricasGlobalesEstudiante {
+  final int porcentajePuntualidad;
+  final int clasesAsistidas;
+  final int clasesComputables;
+  final int faltasNoJustificadas;
+
+  const _MetricasGlobalesEstudiante({
+    required this.porcentajePuntualidad,
+    required this.clasesAsistidas,
+    required this.clasesComputables,
+    required this.faltasNoJustificadas,
+  });
 }

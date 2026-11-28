@@ -1,5 +1,4 @@
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 
 class RecuperarCuentaScreen extends StatefulWidget {
@@ -15,7 +14,7 @@ class _EstadoRecuperarCuentaScreen extends State<RecuperarCuentaScreen> {
   final _formKey = GlobalKey<FormState>();
 
   final TextEditingController _nombreCtrl = TextEditingController();
-  final TextEditingController _codigoCtrl = TextEditingController();
+  final TextEditingController _documentoCtrl = TextEditingController();
   final TextEditingController _correoInstitucionalCtrl =
       TextEditingController();
   final TextEditingController _correoAlternoCtrl = TextEditingController();
@@ -25,7 +24,7 @@ class _EstadoRecuperarCuentaScreen extends State<RecuperarCuentaScreen> {
   int _longitudDescripcion = 0;
   bool _enviando = false;
 
-  static const List<Map<String, Object>> _tiposProblema = [
+  static const _tiposProblema = [
     {
       'titulo': 'No recibo el código OTP',
       'icono': Icons.mark_chat_unread_outlined,
@@ -67,13 +66,15 @@ class _EstadoRecuperarCuentaScreen extends State<RecuperarCuentaScreen> {
   @override
   void dispose() {
     _nombreCtrl.dispose();
-    _codigoCtrl.dispose();
+    _documentoCtrl.dispose();
     _correoInstitucionalCtrl.dispose();
     _correoAlternoCtrl.dispose();
     _descripcionCtrl.dispose();
     super.dispose();
   }
 
+  /// Registra el caso en soporte_cuentas/{id} vinculándolo al documento de
+  /// identidad del usuario para su validación en la colección usuarios.
   Future<void> _enviarSolicitud() async {
     if (!_formKey.currentState!.validate()) return;
 
@@ -92,9 +93,11 @@ class _EstadoRecuperarCuentaScreen extends State<RecuperarCuentaScreen> {
           .add({
             'rol': _esDocente ? 'Docente' : 'Estudiante',
             'nombreCompleto': _nombreCtrl.text.trim(),
-            'codigoInstitucional': _codigoCtrl.text.trim(),
-            'correoInstitucional': _correoInstitucionalCtrl.text.trim(),
-            'correoAlterno': _correoAlternoCtrl.text.trim(),
+            'documento': _documentoCtrl.text.trim(),
+            'correoInstitucional': _correoInstitucionalCtrl.text
+                .trim()
+                .toLowerCase(),
+            'correoAlterno': _correoAlternoCtrl.text.trim().toLowerCase(),
             'tipoProblema': problemaSeleccionado,
             'descripcion': _descripcionCtrl.text.trim(),
             'estado': 'pendiente',
@@ -102,7 +105,7 @@ class _EstadoRecuperarCuentaScreen extends State<RecuperarCuentaScreen> {
           });
       radicado = 'TIC-${docRef.id.substring(0, 6).toUpperCase()}';
     } catch (e) {
-      debugPrint('Aviso al registrar solicitud en Firestore: $e');
+      debugPrint('Error registrando ticket en soporte_cuentas: $e');
     }
 
     if (!mounted) return;
@@ -112,7 +115,7 @@ class _EstadoRecuperarCuentaScreen extends State<RecuperarCuentaScreen> {
   }
 
   void _mostrarDialogoConfirmacion(String radicado) {
-    showDialog(
+    showDialog<void>(
       context: context,
       barrierDismissible: false,
       builder: (dialogContext) => AlertDialog(
@@ -373,7 +376,7 @@ class _EstadoRecuperarCuentaScreen extends State<RecuperarCuentaScreen> {
           ),
           const SizedBox(height: 12),
           const Text(
-            'Si presentas bloqueos de cuenta, no recibes los códigos de verificación o perdiste acceso a tu correo institucional, completa este formulario para asistencia directa con el equipo técnico de Uniamazonia.',
+            'Si presentas bloqueos de cuenta en la aplicación, no recibes los códigos de verificación o perdiste acceso a tu correo institucional vinculado, completa este formulario para asistencia directa con el equipo técnico.',
             style: TextStyle(fontSize: 12, color: Colors.black54, height: 1.45),
           ),
         ],
@@ -400,7 +403,6 @@ class _EstadoRecuperarCuentaScreen extends State<RecuperarCuentaScreen> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            // 1. Nombre completo
             _construirEtiquetaCampo('Nombre completo', obligatorio: true),
             const SizedBox(height: 6),
             TextFormField(
@@ -420,36 +422,37 @@ class _EstadoRecuperarCuentaScreen extends State<RecuperarCuentaScreen> {
             ),
             const SizedBox(height: 16),
 
-            // 2. Código estudiantil o de empleado
             _construirEtiquetaCampo(
-              'Código estudiantil o de empleado',
+              'Documento de identidad',
               obligatorio: true,
             ),
             const SizedBox(height: 6),
             TextFormField(
-              controller: _codigoCtrl,
-              keyboardType: TextInputType.number,
-              inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+              controller: _documentoCtrl,
+              keyboardType: TextInputType.text,
               style: const TextStyle(fontSize: 13.5, color: Colors.black87),
               decoration: _decoracionInput(
-                hint: '20211189421',
-                icono: Icons.pin_outlined,
+                hint: '1006458921',
+                icono: Icons.credit_card_outlined,
               ),
               validator: (valor) {
-                if (valor == null || valor.trim().isEmpty) {
-                  return 'Ingresa tu código o número de identificación';
+                final limpio = valor?.trim() ?? '';
+                if (limpio.isEmpty) {
+                  return 'Ingresa tu número de documento de identidad';
+                }
+                if (!RegExp(r'^[0-9A-Za-z]{5,15}$').hasMatch(limpio)) {
+                  return 'Número de documento inválido';
                 }
                 return null;
               },
             ),
             const SizedBox(height: 5),
             const Text(
-              'Código único asignado por la Universidad de la Amazonia',
+              'Número de documento con el que estás registrado en Presente',
               style: TextStyle(fontSize: 11, color: Colors.black54),
             ),
             const SizedBox(height: 16),
 
-            // 3. Correo institucional
             _construirEtiquetaCampo('Correo institucional', obligatorio: true),
             const SizedBox(height: 6),
             TextFormField(
@@ -476,7 +479,6 @@ class _EstadoRecuperarCuentaScreen extends State<RecuperarCuentaScreen> {
             ),
             const SizedBox(height: 16),
 
-            // 4. Correo de contacto alterno
             Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
@@ -516,7 +518,6 @@ class _EstadoRecuperarCuentaScreen extends State<RecuperarCuentaScreen> {
             ),
             const SizedBox(height: 18),
 
-            // 5. Tipo de inconsistencia o problema
             _construirEtiquetaCampo(
               'Tipo de inconsistencia o problema',
               obligatorio: true,
@@ -525,7 +526,7 @@ class _EstadoRecuperarCuentaScreen extends State<RecuperarCuentaScreen> {
             Column(
               children: List.generate(_tiposProblema.length, (index) {
                 final bool seleccionado = _indiceProblemaSeleccionado == index;
-                final Map<String, dynamic> item = _tiposProblema[index];
+                final item = _tiposProblema[index];
 
                 return Padding(
                   padding: EdgeInsets.only(
@@ -585,7 +586,6 @@ class _EstadoRecuperarCuentaScreen extends State<RecuperarCuentaScreen> {
             ),
             const SizedBox(height: 18),
 
-            // 6. Descripción del problema
             Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
@@ -654,7 +654,6 @@ class _EstadoRecuperarCuentaScreen extends State<RecuperarCuentaScreen> {
             ),
             const SizedBox(height: 20),
 
-            // 7. Botón Enviar solicitud de soporte
             SizedBox(
               width: double.infinity,
               height: 52,

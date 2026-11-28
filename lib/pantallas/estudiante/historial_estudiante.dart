@@ -37,6 +37,7 @@ class _EstadoHistorialEstudiante extends State<HistorialEstudiante> {
   final User? _usuarioActual = FirebaseAuth.instance.currentUser;
 
   String _documentoEstudiante = '';
+  String _nombreEstudiante = '';
   bool _cargandoPerfil = true;
   String? _cursoSeleccionadoId;
   bool _mostrarCalendario = true;
@@ -65,6 +66,9 @@ class _EstadoHistorialEstudiante extends State<HistorialEstudiante> {
         final Map<String, dynamic>? datos = doc.data() as Map<String, dynamic>?;
         setState(() {
           _documentoEstudiante = (datos?['documento'] ?? '').toString().trim();
+          _nombreEstudiante = (datos?['nombre'] ?? 'Estudiante')
+              .toString()
+              .trim();
           _cargandoPerfil = false;
         });
       } else if (mounted) {
@@ -119,80 +123,262 @@ class _EstadoHistorialEstudiante extends State<HistorialEstudiante> {
     return null;
   }
 
-  void _mostrarDialogoJustificacion(String fechaSesionTexto) {
+  Future<List<_DetalleSesionHistorial>> _cargarDetallesSesiones({
+    required DocumentReference refCurso,
+    required List<QueryDocumentSnapshot> sesionesDocs,
+  }) async {
+    if (sesionesDocs.isEmpty) return [];
+
+    final List<_DetalleSesionHistorial> lista = await Future.wait(
+      sesionesDocs.map((doc) async {
+        final Map<String, dynamic> data = doc.data() as Map<String, dynamic>;
+        final DateTime? fechaSesion = _parsearFechaSesion(doc.id, data);
+        final String estadoSesion = (data['estado'] ?? 'finalizada')
+            .toString()
+            .toLowerCase();
+        final bool esActiva =
+            estadoSesion == 'activa' ||
+            estadoSesion == 'abierta' ||
+            estadoSesion == 'pausado';
+
+        String estadoNormalizado = esActiva ? 'en_curso' : 'ausente';
+        String metodoTexto = '';
+        DateTime? horaMarcacion;
+        bool tieneJustificacionPendiente = false;
+
+        if (_documentoEstudiante.isNotEmpty) {
+          final DocumentSnapshot asistSnap = await doc.reference
+              .collection('asistencias')
+              .doc(_documentoEstudiante)
+              .get();
+
+          if (asistSnap.exists) {
+            final Map<String, dynamic> aData =
+                asistSnap.data() as Map<String, dynamic>;
+            final String rawEstado = (aData['estado'] ?? 'presente')
+                .toString()
+                .toLowerCase();
+            final String rawMetodo = (aData['metodo'] ?? '')
+                .toString()
+                .toLowerCase();
+
+            if (rawMetodo == 'qr') {
+              metodoTexto = 'QR';
+            } else if (rawMetodo == 'token') {
+              metodoTexto = 'Token';
+            } else if (rawMetodo.isNotEmpty) {
+              metodoTexto = 'Manual';
+            }
+
+            if (aData['horaRegistro'] is Timestamp) {
+              horaMarcacion = (aData['horaRegistro'] as Timestamp).toDate();
+            } else if (aData['horaMarcacion'] is Timestamp) {
+              horaMarcacion = (aData['horaMarcacion'] as Timestamp).toDate();
+            }
+
+            if (rawEstado == 'presente' || rawEstado == 'asistio') {
+              estadoNormalizado = 'presente';
+            } else if (rawEstado == 'retardo' || rawEstado == 'tardanza') {
+              estadoNormalizado = 'retardo';
+            } else if (rawEstado == 'justificada' || rawEstado == 'excusa') {
+              estadoNormalizado = 'justificada';
+            } else {
+              estadoNormalizado = 'ausente';
+            }
+          } else if (data['registrosAsistencia'] is Map) {
+            final Map<dynamic, dynamic> manualMap =
+                data['registrosAsistencia'] as Map<dynamic, dynamic>;
+            if (manualMap.containsKey(_documentoEstudiante)) {
+              final dynamic val = manualMap[_documentoEstudiante];
+              final String rawEstado =
+                  (val is Map ? (val['estado'] ?? '') : val.toString())
+                      .toLowerCase();
+              metodoTexto = 'Lista docente';
+
+              if (rawEstado == 'presente' || rawEstado == 'asistio') {
+                estadoNormalizado = 'presente';
+              } else if (rawEstado == 'retardo' || rawEstado == 'tardanza') {
+                estadoNormalizado = 'retardo';
+              } else if (rawEstado == 'justificada' || rawEstado == 'excusa') {
+                estadoNormalizado = 'justificada';
+              }
+            }
+          }
+
+          if (estadoNormalizado == 'ausente') {
+            final DocumentSnapshot justSnap = await doc.reference
+                .collection('justificaciones')
+                .doc(_documentoEstudiante)
+                .get();
+            if (justSnap.exists) {
+              final Map<String, dynamic> jData =
+                  justSnap.data() as Map<String, dynamic>;
+              final String estJust = (jData['estado'] ?? 'pendiente')
+                  .toString()
+                  .toLowerCase();
+              if (estJust == 'aprobada') {
+                estadoNormalizado = 'justificada';
+              } else {
+                tieneJustificacionPendiente = true;
+              }
+            }
+          }
+        }
+
+        return _DetalleSesionHistorial(
+          sesionId: doc.id,
+          fechaSesion: fechaSesion,
+          estado: estadoNormalizado,
+          metodo: metodoTexto,
+          horaMarcacion: horaMarcacion,
+          tieneJustificacionPendiente: tieneJustificacionPendiente,
+        );
+      }),
+    );
+
+    lista.sort((a, b) {
+      final DateTime fa = a.fechaSesion ?? DateTime(2000);
+      final DateTime fb = b.fechaSesion ?? DateTime(2000);
+      return fb.compareTo(fa);
+    });
+
+    return lista;
+  }
+
+  void _mostrarDialogoJustificacion({
+    required DocumentReference refCurso,
+    required String sesionId,
+    required String fechaSesionTexto,
+  }) {
     final TextEditingController motivoCtrl = TextEditingController();
+    bool enviando = false;
 
     showDialog(
       context: context,
-      builder: (dialogContext) => AlertDialog(
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-        title: const Row(
-          children: [
-            Icon(Icons.description_outlined, color: _colorEstudiante),
-            SizedBox(width: 8),
-            Expanded(
-              child: Text(
-                'Solicitar Justificación',
-                style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
-              ),
-            ),
-          ],
-        ),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              'Sesión: $fechaSesionTexto',
-              style: const TextStyle(
-                fontSize: 12,
-                fontWeight: FontWeight.bold,
-                color: Colors.black54,
-              ),
-            ),
-            const SizedBox(height: 12),
-            TextField(
-              controller: motivoCtrl,
-              maxLines: 3,
-              decoration: InputDecoration(
-                hintText: 'Describe el motivo (ej. Incapacidad médica, calamidad doméstica)...',
-                hintStyle: const TextStyle(fontSize: 12),
-                border: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(12),
+      builder: (dialogContext) => StatefulBuilder(
+        builder: (context, setDialogState) => AlertDialog(
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(20),
+          ),
+          title: const Row(
+            children: [
+              Icon(Icons.description_outlined, color: _colorEstudiante),
+              SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  'Solicitar Justificación',
+                  style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
                 ),
               ),
-            ),
-          ],
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(dialogContext),
-            child: const Text(
-              'Cancelar',
-              style: TextStyle(color: Colors.black54),
-            ),
+            ],
           ),
-          ElevatedButton(
-            onPressed: () {
-              Navigator.pop(dialogContext);
-              ScaffoldMessenger.of(context).showSnackBar(
-                const SnackBar(
-                  content: Text(
-                    'Solicitud preparada (se enviará al conectar el módulo de justificaciones)',
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                'Sesión: $fechaSesionTexto',
+                style: const TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.bold,
+                  color: Colors.black54,
+                ),
+              ),
+              const SizedBox(height: 12),
+              TextField(
+                controller: motivoCtrl,
+                enabled: !enviando,
+                maxLines: 3,
+                decoration: InputDecoration(
+                  hintText: 'Describe el motivo (ej. Incapacidad médica, calamidad doméstica)...',
+                  hintStyle: const TextStyle(fontSize: 12),
+                  border: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(12),
                   ),
-                  backgroundColor: _colorEstudiante,
                 ),
-              );
-            },
-            style: ElevatedButton.styleFrom(
-              backgroundColor: _colorEstudiante,
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(10),
+              ),
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: enviando ? null : () => Navigator.pop(dialogContext),
+              child: const Text(
+                'Cancelar',
+                style: TextStyle(color: Colors.black54),
               ),
             ),
-            child: const Text('Enviar', style: TextStyle(color: Colors.white)),
-          ),
-        ],
+            ElevatedButton(
+              onPressed: enviando
+                  ? null
+                  : () async {
+                      final String motivo = motivoCtrl.text.trim();
+                      if (motivo.isEmpty) {
+                        ScaffoldMessenger.of(this.context).showSnackBar(
+                          const SnackBar(
+                            content: Text(
+                              'Escribe el motivo de tu inasistencia antes de enviar.',
+                            ),
+                            backgroundColor: _colorEstudiante,
+                          ),
+                        );
+                        return;
+                      }
+
+                      if (_documentoEstudiante.isEmpty) return;
+
+                      setDialogState(() => enviando = true);
+                      try {
+                        await refCurso
+                            .collection('sesiones')
+                            .doc(sesionId)
+                            .collection('justificaciones')
+                            .doc(_documentoEstudiante)
+                            .set({
+                              'uid': _usuarioActual?.uid ?? '',
+                              'documento': _documentoEstudiante,
+                              'nombre': _nombreEstudiante,
+                              'cursoId': refCurso.id,
+                              'sesionId': sesionId,
+                              'motivo': motivo,
+                              'estado': 'pendiente',
+                              'fechaSolicitud': FieldValue.serverTimestamp(),
+                            }, SetOptions(merge: true));
+
+                        if (!mounted) return;
+                        Navigator.pop(dialogContext);
+                        setState(() {});
+                        ScaffoldMessenger.of(this.context).showSnackBar(
+                          const SnackBar(
+                            content: Text(
+                              'Solicitud de justificación enviada al docente.',
+                            ),
+                            backgroundColor: _colorVerdeOscuro,
+                          ),
+                        );
+                      } catch (e) {
+                        setDialogState(() => enviando = false);
+                        if (!mounted) return;
+                        ScaffoldMessenger.of(this.context).showSnackBar(
+                          SnackBar(
+                            content: Text('Error al enviar solicitud: $e'),
+                            backgroundColor: _colorEstudiante,
+                          ),
+                        );
+                      }
+                    },
+              style: ElevatedButton.styleFrom(
+                backgroundColor: _colorEstudiante,
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(10),
+                ),
+              ),
+              child: Text(
+                enviando ? 'Enviando...' : 'Enviar',
+                style: const TextStyle(color: Colors.white),
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -244,10 +430,14 @@ class _EstadoHistorialEstudiante extends State<HistorialEstudiante> {
                     );
                   }
 
-                  final List<DocumentReference> refsCursos = inscripciones
-                      .map((doc) => doc.reference.parent.parent)
-                      .whereType<DocumentReference>()
-                      .toList();
+                  final List<DocumentReference> refsCursos = [];
+                  final Set<String> idsVistos = {};
+                  for (final doc in inscripciones) {
+                    final DocumentReference? ref = doc.reference.parent.parent;
+                    if (ref != null && idsVistos.add(ref.id)) {
+                      refsCursos.add(ref);
+                    }
+                  }
 
                   if (refsCursos.isEmpty) {
                     return const SizedBox.shrink();
@@ -366,32 +556,77 @@ class _EstadoHistorialEstudiante extends State<HistorialEstudiante> {
             final List<QueryDocumentSnapshot> sesionesDocs =
                 sesionesSnap.data?.docs ?? [];
 
-            return SingleChildScrollView(
-              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  if (refsCursos.length > 1) ...[
-                    _construirSelectorCursos(
-                      refsCursos: refsCursos,
-                      cursoActivoId: refCursoActivo.id,
-                    ),
-                    const SizedBox(height: 12),
-                  ],
-                  _construirTarjetaResumenCurso(datosCurso),
-                  const SizedBox(height: 14),
-                  _construirInterruptorVista(),
-                  const SizedBox(height: 14),
-                  if (_mostrarCalendario) ...[
-                    _construirTarjetaCalendario(sesionesDocs),
-                    const SizedBox(height: 18),
-                  ],
-                  _construirSeccionRegistroSesiones(sesionesDocs),
-                  const SizedBox(height: 18),
-                  _construirTarjetaDiscrepancia(),
-                  const SizedBox(height: 24),
-                ],
+            return FutureBuilder<List<_DetalleSesionHistorial>>(
+              future: _cargarDetallesSesiones(
+                refCurso: refCursoActivo,
+                sesionesDocs: sesionesDocs,
               ),
+              builder: (context, detallesSnap) {
+                final List<_DetalleSesionHistorial> detalles =
+                    detallesSnap.data ?? [];
+
+                final int asistidas = detalles
+                    .where((d) => d.estado == 'presente')
+                    .length;
+                final int tardanzas = detalles
+                    .where((d) => d.estado == 'retardo')
+                    .length;
+                final int ausentes = detalles
+                    .where((d) => d.estado == 'ausente')
+                    .length;
+                final int justificadas = detalles
+                    .where((d) => d.estado == 'justificada')
+                    .length;
+
+                final int totalComputables =
+                    asistidas + tardanzas + ausentes + justificadas;
+                final int porcentajeAsistencia = totalComputables > 0
+                    ? (((asistidas + tardanzas + justificadas) * 100) /
+                              totalComputables)
+                          .round()
+                    : 0;
+
+                return SingleChildScrollView(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 16,
+                    vertical: 12,
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      if (refsCursos.length > 1) ...[
+                        _construirSelectorCursos(
+                          refsCursos: refsCursos,
+                          cursoActivoId: refCursoActivo.id,
+                        ),
+                        const SizedBox(height: 12),
+                      ],
+                      _construirTarjetaResumenCurso(
+                        datosCurso: datosCurso,
+                        asistidas: asistidas,
+                        tardanzas: tardanzas,
+                        ausentes: ausentes,
+                        justificadas: justificadas,
+                        porcentajeAsistencia: porcentajeAsistencia,
+                      ),
+                      const SizedBox(height: 14),
+                      _construirInterruptorVista(),
+                      const SizedBox(height: 14),
+                      if (_mostrarCalendario) ...[
+                        _construirTarjetaCalendario(detalles),
+                        const SizedBox(height: 18),
+                      ],
+                      _construirSeccionRegistroSesiones(
+                        refCurso: refCursoActivo,
+                        detalles: detalles,
+                      ),
+                      const SizedBox(height: 18),
+                      _construirTarjetaDiscrepancia(),
+                      const SizedBox(height: 24),
+                    ],
+                  ),
+                );
+              },
             );
           },
         );
@@ -446,7 +681,14 @@ class _EstadoHistorialEstudiante extends State<HistorialEstudiante> {
     );
   }
 
-  Widget _construirTarjetaResumenCurso(Map<String, dynamic> datosCurso) {
+  Widget _construirTarjetaResumenCurso({
+    required Map<String, dynamic> datosCurso,
+    required int asistidas,
+    required int tardanzas,
+    required int ausentes,
+    required int justificadas,
+    required int porcentajeAsistencia,
+  }) {
     final String codigo = (datosCurso['codigo'] ?? 'ASIG').toString().trim();
     final String nombreAsignatura =
         (datosCurso['nombreAsignatura'] ?? 'Asignatura').toString();
@@ -462,12 +704,7 @@ class _EstadoHistorialEstudiante extends State<HistorialEstudiante> {
         ? '$salon • $bloque • Campus Florencia'
         : '$salon • Campus Florencia';
 
-    // Contadores preparados en 0 hasta conectar la escritura de asistencias
-    const int asistidas = 0;
-    const int tardanzas = 0;
-    const int ausentes = 0;
-    const int justificadas = 0;
-    const int porcentajeAsistencia = 0;
+    final int totalSegmentos = asistidas + tardanzas + ausentes + justificadas;
 
     return Container(
       padding: const EdgeInsets.all(16),
@@ -578,12 +815,14 @@ class _EstadoHistorialEstudiante extends State<HistorialEstudiante> {
               Column(
                 crossAxisAlignment: CrossAxisAlignment.end,
                 children: [
-                  const Text(
+                  Text(
                     '$porcentajeAsistencia%',
                     style: TextStyle(
                       fontSize: 22,
                       fontWeight: FontWeight.bold,
-                      color: _colorEstudiante,
+                      color: (totalSegmentos == 0 || porcentajeAsistencia >= 80)
+                          ? _colorVerdeOscuro
+                          : _colorEstudiante,
                       height: 1.0,
                     ),
                   ),
@@ -603,38 +842,42 @@ class _EstadoHistorialEstudiante extends State<HistorialEstudiante> {
           ),
           const SizedBox(height: 12),
 
-          // Barra segmentada de estados
           ClipRRect(
             borderRadius: BorderRadius.circular(6),
             child: Container(
               height: 6,
               width: double.infinity,
               color: const Color(0xFFE5E7EB),
-              child: const Row(
-                children: [
-                  Expanded(
-                    flex: asistidas,
-                    child: ColoredBox(color: _colorVerdeOscuro),
-                  ),
-                  Expanded(
-                    flex: tardanzas,
-                    child: ColoredBox(color: _colorAmbar),
-                  ),
-                  Expanded(
-                    flex: ausentes,
-                    child: ColoredBox(color: _colorEstudiante),
-                  ),
-                  Expanded(
-                    flex: justificadas,
-                    child: ColoredBox(color: _colorJustificada),
-                  ),
-                ],
-              ),
+              child: totalSegmentos == 0
+                  ? const SizedBox.shrink()
+                  : Row(
+                      children: [
+                        if (asistidas > 0)
+                          Expanded(
+                            flex: asistidas,
+                            child: const ColoredBox(color: _colorVerdeOscuro),
+                          ),
+                        if (tardanzas > 0)
+                          Expanded(
+                            flex: tardanzas,
+                            child: const ColoredBox(color: _colorAmbar),
+                          ),
+                        if (ausentes > 0)
+                          Expanded(
+                            flex: ausentes,
+                            child: const ColoredBox(color: _colorEstudiante),
+                          ),
+                        if (justificadas > 0)
+                          Expanded(
+                            flex: justificadas,
+                            child: const ColoredBox(color: _colorJustificada),
+                          ),
+                      ],
+                    ),
             ),
           ),
           const SizedBox(height: 12),
 
-          // 4 cajas de resumen
           Row(
             children: [
               _construirMiniCajaEstado(
@@ -802,7 +1045,7 @@ class _EstadoHistorialEstudiante extends State<HistorialEstudiante> {
     );
   }
 
-  Widget _construirTarjetaCalendario(List<QueryDocumentSnapshot> sesionesDocs) {
+  Widget _construirTarjetaCalendario(List<_DetalleSesionHistorial> detalles) {
     final DateTime hoy = DateTime.now();
     final DateTime primerDiaMes = DateTime(
       _mesVisible.year,
@@ -814,18 +1057,16 @@ class _EstadoHistorialEstudiante extends State<HistorialEstudiante> {
       _mesVisible.month + 1,
       0,
     ).day;
-    final int offsetInicio = primerDiaMes.weekday - 1; // Lunes = 0
+    final int offsetInicio = primerDiaMes.weekday - 1;
     final int totalCeldas = ((offsetInicio + diasEnMes) / 7).ceil() * 7;
 
-    // Mapear días con sesión en el mes visible
     final Map<int, String> estadoPorDia = {};
-    for (final doc in sesionesDocs) {
-      final Map<String, dynamic> data = doc.data() as Map<String, dynamic>;
-      final DateTime? fecha = _parsearFechaSesion(doc.id, data);
+    for (final d in detalles) {
+      final DateTime? fecha = d.fechaSesion;
       if (fecha != null &&
           fecha.year == _mesVisible.year &&
           fecha.month == _mesVisible.month) {
-        estadoPorDia[fecha.day] = (data['estado'] ?? 'sin_marcar').toString();
+        estadoPorDia[fecha.day] = d.estado;
       }
     }
 
@@ -844,7 +1085,6 @@ class _EstadoHistorialEstudiante extends State<HistorialEstudiante> {
       ),
       child: Column(
         children: [
-          // Encabezado del calendario
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
@@ -912,7 +1152,6 @@ class _EstadoHistorialEstudiante extends State<HistorialEstudiante> {
           ),
           const SizedBox(height: 14),
 
-          // Cabecera días de la semana
           const Row(
             children: [
               _EtiquetaDiaSemana('L'),
@@ -926,7 +1165,6 @@ class _EstadoHistorialEstudiante extends State<HistorialEstudiante> {
           ),
           const SizedBox(height: 8),
 
-          // Grilla de días
           GridView.builder(
             shrinkWrap: true,
             physics: const NeverScrollableScrollPhysics(),
@@ -952,15 +1190,22 @@ class _EstadoHistorialEstudiante extends State<HistorialEstudiante> {
 
               Color fondoCelda = Colors.transparent;
               Color colorTexto = Colors.black87;
-              if (esHoy) {
-                fondoCelda = _colorVerdeOscuro;
-                colorTexto = Colors.white;
-              } else if (estadoDia == 'activa' || estadoDia == 'abierta') {
+
+              if (estadoDia == 'presente' || estadoDia == 'en_curso') {
                 fondoCelda = _colorVerdeSuave;
                 colorTexto = _colorVerdeOscuro;
-              } else if (estadoDia != null) {
+              } else if (estadoDia == 'retardo') {
+                fondoCelda = const Color(0xFFFEF3C7);
+                colorTexto = _colorAmbar;
+              } else if (estadoDia == 'justificada') {
+                fondoCelda = const Color(0xFFE8EAF6);
+                colorTexto = _colorJustificada;
+              } else if (estadoDia == 'ausente') {
                 fondoCelda = const Color(0xFFFDECEE);
                 colorTexto = _colorEstudiante;
+              } else if (esHoy) {
+                fondoCelda = _colorVerdeOscuro;
+                colorTexto = Colors.white;
               }
 
               return Container(
@@ -985,12 +1230,14 @@ class _EstadoHistorialEstudiante extends State<HistorialEstudiante> {
                       ),
                     ),
                     if (esHoy)
-                      const Text(
+                      Text(
                         'HOY',
                         style: TextStyle(
                           fontSize: 7.5,
                           fontWeight: FontWeight.bold,
-                          color: Colors.white,
+                          color: estadoDia == null
+                              ? Colors.white
+                              : _colorVerdeOscuro,
                           height: 1.1,
                         ),
                       ),
@@ -1003,7 +1250,6 @@ class _EstadoHistorialEstudiante extends State<HistorialEstudiante> {
           const Divider(height: 1, color: Color(0xFFEEEEEE)),
           const SizedBox(height: 10),
 
-          // Leyenda de estados
           const Row(
             children: [
               Expanded(
@@ -1045,9 +1291,10 @@ class _EstadoHistorialEstudiante extends State<HistorialEstudiante> {
     );
   }
 
-  Widget _construirSeccionRegistroSesiones(
-    List<QueryDocumentSnapshot> sesionesDocs,
-  ) {
+  Widget _construirSeccionRegistroSesiones({
+    required DocumentReference refCurso,
+    required List<_DetalleSesionHistorial> detalles,
+  }) {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -1063,7 +1310,7 @@ class _EstadoHistorialEstudiante extends State<HistorialEstudiante> {
               ),
             ),
             Text(
-              'Total: ${sesionesDocs.length} programadas',
+              'Total: ${detalles.length} sesiones',
               style: const TextStyle(
                 fontSize: 11,
                 color: Colors.black54,
@@ -1073,7 +1320,7 @@ class _EstadoHistorialEstudiante extends State<HistorialEstudiante> {
           ],
         ),
         const SizedBox(height: 10),
-        if (sesionesDocs.isEmpty)
+        if (detalles.isEmpty)
           Container(
             width: double.infinity,
             padding: const EdgeInsets.all(20),
@@ -1091,36 +1338,60 @@ class _EstadoHistorialEstudiante extends State<HistorialEstudiante> {
           ListView.separated(
             shrinkWrap: true,
             physics: const NeverScrollableScrollPhysics(),
-            itemCount: sesionesDocs.length,
+            itemCount: detalles.length,
             separatorBuilder: (_, __) => const SizedBox(height: 10),
             itemBuilder: (context, index) {
-              final QueryDocumentSnapshot doc = sesionesDocs[index];
-              final Map<String, dynamic> data =
-                  doc.data() as Map<String, dynamic>;
-              final int numeroSesion = sesionesDocs.length - index;
-              final DateTime? fechaSesion = _parsearFechaSesion(doc.id, data);
-              final String fechaTexto = fechaSesion != null
-                  ? _formatearFechaCorta(fechaSesion)
-                  : doc.id;
-              final String horaTexto = fechaSesion != null
-                  ? _formatearHora12h(fechaSesion)
-                  : '--:--';
-              final String estadoDoc = (data['estado'] ?? 'finalizada')
-                  .toString();
-              final bool esActiva =
-                  estadoDoc == 'activa' || estadoDoc == 'abierta';
+              final _DetalleSesionHistorial item = detalles[index];
+              final int numeroSesion = detalles.length - index;
+              final String fechaTexto = item.fechaSesion != null
+                  ? _formatearFechaCorta(item.fechaSesion!)
+                  : item.sesionId;
+              final String horaBase = item.horaMarcacion != null
+                  ? _formatearHora12h(item.horaMarcacion!)
+                  : (item.fechaSesion != null
+                        ? _formatearHora12h(item.fechaSesion!)
+                        : '--:--');
 
-              // Estado visual base (listo para conectar con el registro individual del estudiante)
-              final Color colorBorde = esActiva
-                  ? _colorVerdeOscuro
-                  : _colorEstudiante;
-              final Color colorBadgeFondo = esActiva
-                  ? _colorVerdeSuave
-                  : const Color(0xFFFDECEE);
-              final Color colorBadgeTexto = esActiva
-                  ? _colorVerdeOscuro
-                  : _colorEstudiante;
-              final String textoBadge = esActiva ? 'En curso' : 'Sin registro';
+              Color colorBorde = _colorEstudiante;
+              Color colorBadgeFondo = const Color(0xFFFDECEE);
+              Color colorBadgeTexto = _colorEstudiante;
+              IconData iconoBadge = Icons.cancel_outlined;
+              String textoBadge = 'Ausente';
+              String subtitulo = 'Sin registro de marcaje ($horaBase)';
+
+              if (item.estado == 'presente') {
+                colorBorde = _colorVerdeOscuro;
+                colorBadgeFondo = _colorVerdeSuave;
+                colorBadgeTexto = _colorVerdeOscuro;
+                iconoBadge = Icons.check_circle_outline;
+                textoBadge = 'Presente';
+                subtitulo = item.metodo.isNotEmpty
+                    ? '$horaBase • Vía ${item.metodo}'
+                    : '$horaBase • Asistencia confirmada';
+              } else if (item.estado == 'retardo') {
+                colorBorde = _colorAmbar;
+                colorBadgeFondo = const Color(0xFFFEF3C7);
+                colorBadgeTexto = _colorAmbar;
+                iconoBadge = Icons.schedule;
+                textoBadge = 'Tardanza';
+                subtitulo = item.metodo.isNotEmpty
+                    ? '$horaBase • Vía ${item.metodo}'
+                    : '$horaBase • Fuera de tolerancia';
+              } else if (item.estado == 'justificada') {
+                colorBorde = _colorJustificada;
+                colorBadgeFondo = const Color(0xFFE8EAF6);
+                colorBadgeTexto = _colorJustificada;
+                iconoBadge = Icons.verified_outlined;
+                textoBadge = 'Justificada';
+                subtitulo = 'Excusa validada por el docente';
+              } else if (item.estado == 'en_curso') {
+                colorBorde = _colorVerdeOscuro;
+                colorBadgeFondo = _colorVerdeSuave;
+                colorBadgeTexto = _colorVerdeOscuro;
+                iconoBadge = Icons.sensors;
+                textoBadge = 'En curso';
+                subtitulo = '$horaBase • Sesión abierta';
+              }
 
               return Container(
                 decoration: BoxDecoration(
@@ -1183,9 +1454,7 @@ class _EstadoHistorialEstudiante extends State<HistorialEstudiante> {
                                           ),
                                           const SizedBox(height: 2),
                                           Text(
-                                            esActiva
-                                                ? '$horaTexto • Sesión abierta'
-                                                : 'Sin registro de marcaje ($horaTexto)',
+                                            subtitulo,
                                             style: const TextStyle(
                                               fontSize: 11,
                                               color: Colors.black54,
@@ -1209,9 +1478,7 @@ class _EstadoHistorialEstudiante extends State<HistorialEstudiante> {
                                         mainAxisSize: MainAxisSize.min,
                                         children: [
                                           Icon(
-                                            esActiva
-                                                ? Icons.check_circle_outline
-                                                : Icons.cancel_outlined,
+                                            iconoBadge,
                                             size: 13,
                                             color: colorBadgeTexto,
                                           ),
@@ -1229,22 +1496,31 @@ class _EstadoHistorialEstudiante extends State<HistorialEstudiante> {
                                     ),
                                   ],
                                 ),
-                                if (!esActiva) ...[
+                                if (item.estado == 'ausente') ...[
                                   const SizedBox(height: 10),
-                                  const Row(
+                                  Row(
                                     children: [
                                       Icon(
-                                        Icons.error_outline,
+                                        item.tieneJustificacionPendiente
+                                            ? Icons.hourglass_top_rounded
+                                            : Icons.error_outline,
                                         size: 13,
-                                        color: _colorEstudiante,
+                                        color: item.tieneJustificacionPendiente
+                                            ? _colorJustificada
+                                            : _colorEstudiante,
                                       ),
-                                      SizedBox(width: 5),
+                                      const SizedBox(width: 5),
                                       Expanded(
                                         child: Text(
-                                          'Inasistencia sin justificar • Pendiente de validar',
+                                          item.tieneJustificacionPendiente
+                                              ? 'Justificación enviada • En revisión del docente'
+                                              : 'Inasistencia sin justificar • Pendiente de validar',
                                           style: TextStyle(
                                             fontSize: 10.5,
-                                            color: _colorEstudiante,
+                                            color:
+                                                item.tieneJustificacionPendiente
+                                                ? _colorJustificada
+                                                : _colorEstudiante,
                                             fontWeight: FontWeight.w500,
                                           ),
                                           overflow: TextOverflow.ellipsis,
@@ -1252,39 +1528,43 @@ class _EstadoHistorialEstudiante extends State<HistorialEstudiante> {
                                       ),
                                     ],
                                   ),
-                                  const SizedBox(height: 10),
-                                  SizedBox(
-                                    width: double.infinity,
-                                    height: 38,
-                                    child: ElevatedButton.icon(
-                                      onPressed: () =>
-                                          _mostrarDialogoJustificacion(
-                                            fechaTexto,
+                                  if (!item.tieneJustificacionPendiente) ...[
+                                    const SizedBox(height: 10),
+                                    SizedBox(
+                                      width: double.infinity,
+                                      height: 38,
+                                      child: ElevatedButton.icon(
+                                        onPressed: () =>
+                                            _mostrarDialogoJustificacion(
+                                              refCurso: refCurso,
+                                              sesionId: item.sesionId,
+                                              fechaSesionTexto: fechaTexto,
+                                            ),
+                                        style: ElevatedButton.styleFrom(
+                                          backgroundColor: _colorEstudiante,
+                                          shape: RoundedRectangleBorder(
+                                            borderRadius: BorderRadius.circular(
+                                              10,
+                                            ),
                                           ),
-                                      style: ElevatedButton.styleFrom(
-                                        backgroundColor: _colorEstudiante,
-                                        shape: RoundedRectangleBorder(
-                                          borderRadius: BorderRadius.circular(
-                                            10,
-                                          ),
+                                          elevation: 0,
                                         ),
-                                        elevation: 0,
-                                      ),
-                                      icon: const Icon(
-                                        Icons.note_add_outlined,
-                                        size: 16,
-                                        color: Colors.white,
-                                      ),
-                                      label: const Text(
-                                        'Solicitar Justificación',
-                                        style: TextStyle(
-                                          fontSize: 12,
-                                          fontWeight: FontWeight.bold,
+                                        icon: const Icon(
+                                          Icons.note_add_outlined,
+                                          size: 16,
                                           color: Colors.white,
+                                        ),
+                                        label: const Text(
+                                          'Solicitar Justificación',
+                                          style: TextStyle(
+                                            fontSize: 12,
+                                            fontWeight: FontWeight.bold,
+                                            color: Colors.white,
+                                          ),
                                         ),
                                       ),
                                     ),
-                                  ),
+                                  ],
                                 ],
                               ],
                             ),
@@ -1368,6 +1648,24 @@ class _EstadoHistorialEstudiante extends State<HistorialEstudiante> {
       ),
     );
   }
+}
+
+class _DetalleSesionHistorial {
+  final String sesionId;
+  final DateTime? fechaSesion;
+  final String estado;
+  final String metodo;
+  final DateTime? horaMarcacion;
+  final bool tieneJustificacionPendiente;
+
+  const _DetalleSesionHistorial({
+    required this.sesionId,
+    required this.fechaSesion,
+    required this.estado,
+    required this.metodo,
+    required this.horaMarcacion,
+    required this.tieneJustificacionPendiente,
+  });
 }
 
 class _EtiquetaDiaSemana extends StatelessWidget {

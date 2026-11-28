@@ -1,9 +1,8 @@
-import 'package:flutter/material.dart';
-import 'package:cloud_firestore/cloud_firestore.dart';
-
 import 'dart:io';
 
+import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:excel/excel.dart' hide TextSpan, Border;
+import 'package:flutter/material.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:share_plus/share_plus.dart';
 
@@ -12,10 +11,10 @@ class ReporteCursoScreen extends StatefulWidget {
   final String nombreAsignatura;
 
   const ReporteCursoScreen({
-    Key? key,
+    super.key,
     required this.cursoId,
     required this.nombreAsignatura,
-  }) : super(key: key);
+  });
 
   @override
   State<ReporteCursoScreen> createState() => _ReporteCursoScreenState();
@@ -24,10 +23,11 @@ class ReporteCursoScreen extends StatefulWidget {
 class _ReporteCursoScreenState extends State<ReporteCursoScreen> {
   final TextEditingController _controladorBusqueda = TextEditingController();
 
-  List<Map<String, dynamic>> _todosLosEstudiantes = [];
-  List<Map<String, dynamic>> _estudiantesFiltrados = [];
+  List _todosLosEstudiantes = [];
+  List _estudiantesFiltrados = [];
 
   bool _cargando = true;
+  int _totalHorasCurso = 36;
   int _totalMatriculados = 0;
   double _promedioGeneral = 0.0;
   int _cumplen = 0;
@@ -40,7 +40,19 @@ class _ReporteCursoScreenState extends State<ReporteCursoScreen> {
     _cargarDatosDesdeFirebase();
   }
 
-  Future<void> _exportarAExcel() async {
+  @override
+  void dispose() {
+    _controladorBusqueda.dispose();
+    super.dispose();
+  }
+
+  String _normalizarId(dynamic valor) {
+    final String limpio = (valor ?? '').toString().trim();
+    if (limpio.isEmpty) return '';
+    return limpio.replaceAll(RegExp(r'\.0+$'), '');
+  }
+
+  Future _exportarAExcel() async {
     try {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
@@ -49,12 +61,10 @@ class _ReporteCursoScreenState extends State<ReporteCursoScreen> {
         ),
       );
 
-      // 1. Crear el documento Excel y la hoja
-      var excel = Excel.createExcel();
-      Sheet sheet = excel['Reporte de Asistencia'];
+      final excel = Excel.createExcel();
+      final Sheet sheet = excel['Reporte de Asistencia'];
       excel.setDefaultSheet('Reporte de Asistencia');
 
-      // 2. Crear las cabeceras (Fila 1)
       sheet.appendRow([
         TextCellValue('Nombre Completo'),
         TextCellValue('ID / Documento'),
@@ -63,8 +73,8 @@ class _ReporteCursoScreenState extends State<ReporteCursoScreen> {
         TextCellValue('Porcentaje'),
       ]);
 
-      // 3. Llenar los datos con la lista de estudiantes
-      for (var est in _todosLosEstudiantes) {
+      for (final item in _todosLosEstudiantes) {
+        final Map<String, dynamic> est = item as Map<String, dynamic>;
         sheet.appendRow([
           TextCellValue(est['nombre'].toString()),
           TextCellValue(est['id'].toString()),
@@ -74,23 +84,19 @@ class _ReporteCursoScreenState extends State<ReporteCursoScreen> {
         ]);
       }
 
-      // 4. Generar los bytes del archivo
-      var fileBytes = excel.save();
+      final fileBytes = excel.save();
       if (fileBytes == null) return;
 
-      // 5. Guardar temporalmente en el caché del celular
       final directory = await getTemporaryDirectory();
-      // Limpiamos el nombre de la materia para que sea un nombre de archivo válido
-      String nombreArchivo = widget.nombreAsignatura.replaceAll(
+      final String nombreArchivo = widget.nombreAsignatura.replaceAll(
         RegExp(r'[^a-zA-Z0-9]'),
         '_',
       );
       final filePath = '${directory.path}/Reporte_$nombreArchivo.xlsx';
 
-      File file = File(filePath);
+      final File file = File(filePath);
       await file.writeAsBytes(fileBytes);
 
-      // 6. Abrir el menú nativo para compartir/guardar
       if (mounted) {
         await Share.shareXFiles(
           [XFile(filePath)],
@@ -110,78 +116,206 @@ class _ReporteCursoScreenState extends State<ReporteCursoScreen> {
     }
   }
 
-  Future<void> _cargarDatosDesdeFirebase() async {
+  Future _cargarDatosDesdeFirebase() async {
+    if (mounted) {
+      setState(() => _cargando = true);
+    }
+
     try {
       final firestore = FirebaseFirestore.instance;
+      final cursoRef = firestore.collection('cursos').doc(widget.cursoId);
 
-      // 1. Obtener estudiantes del curso actual
-      final estudiantesSnap = await firestore
-          .collection('cursos')
-          .doc(widget.cursoId)
-          .collection('estudiantes')
-          .get();
+      // 1. Obtener configuración del curso (intensidad horaria)
+      final cursoDoc = await cursoRef.get();
+      int totalHorasCurso = 36;
+      if (cursoDoc.exists && cursoDoc.data() != null) {
+        final Map<String, dynamic> cursoData =
+            cursoDoc.data() as Map<String, dynamic>;
+        final dynamic intensidad = cursoData['intensidadHoras'];
+        if (intensidad is num && intensidad > 0) {
+          totalHorasCurso = intensidad.toInt();
+        }
+      }
 
-      // 2. Obtener sesiones dictadas en este curso
-      final sesionesSnap = await firestore
-          .collection('cursos')
-          .doc(widget.cursoId)
-          .collection('sesiones')
-          .get();
+      // 2. Obtener estudiantes matriculados del curso actual
+      final estudiantesSnap = await cursoRef.collection('estudiantes').get();
 
-      List<Map<String, dynamic>> listaTemporal = [];
-      const int totalHorasCurso = 36;
-      const int limiteFallasHoras = 7; // Más de 7 hrs de falla reprueba (< 80%)
+      // 3. Obtener sesiones del curso
+      final sesionesSnap = await cursoRef.collection('sesiones').get();
+
+      // 4. Pre-cargar asistencias de cada sesión finalizada (QR, Token, Lista y Justificadas)
+      final List sesionesEvaluables = [];
+
+      for (final sesionDoc in sesionesSnap.docs) {
+        final Map<String, dynamic> sesionData =
+            sesionDoc.data() as Map<String, dynamic>;
+        final String estadoSesion = (sesionData['estado'] ?? '')
+            .toString()
+            .toLowerCase()
+            .trim();
+        final bool esActiva =
+            estadoSesion == 'activa' ||
+            estadoSesion == 'en_curso' ||
+            sesionData['activa'] == true;
+
+        // No computar fallas en sesiones que aún están abiertas en vivo
+        if (esActiva) continue;
+
+        final int duracionHoras = (sesionData['duracionHoras'] is num)
+            ? (sesionData['duracionHoras'] as num).toInt()
+            : 2;
+
+        final Map<String, String> estadosPorId = {};
+
+        // Primero leer mapa registrosAsistencia si existe
+        final dynamic rawRegistros = sesionData['registrosAsistencia'];
+        if (rawRegistros is Map) {
+          rawRegistros.forEach((key, value) {
+            final String kRaw = key.toString().trim();
+            final String kNorm = _normalizarId(key);
+            final String v = (value ?? '').toString().toLowerCase().trim();
+            if (v.isNotEmpty) {
+              if (kRaw.isNotEmpty) estadosPorId[kRaw] = v;
+              if (kNorm.isNotEmpty) estadosPorId[kNorm] = v;
+            }
+          });
+        }
+
+        // Luego sobrescribir con la subcolección 'asistencias' (fuente de verdad en vivo)
+        final asistenciasSnap = await sesionDoc.reference
+            .collection('asistencias')
+            .get();
+        for (final asistDoc in asistenciasSnap.docs) {
+          final Map<String, dynamic> aData =
+              asistDoc.data() as Map<String, dynamic>;
+          final String estadoAsist = (aData['estado'] ?? '')
+              .toString()
+              .toLowerCase()
+              .trim();
+
+          if (estadoAsist.isEmpty) continue;
+
+          final List claves = [
+            asistDoc.id.trim(),
+            _normalizarId(asistDoc.id),
+            (aData['documento'] ?? '').toString().trim(),
+            _normalizarId(aData['documento']),
+            (aData['codigo'] ?? '').toString().trim(),
+            _normalizarId(aData['codigo']),
+            (aData['uidEstudiante'] ?? '').toString().trim(),
+            (aData['uid'] ?? '').toString().trim(),
+          ];
+
+          for (final clave in claves) {
+            final String k = clave.toString();
+            if (k.isNotEmpty) {
+              estadosPorId[k] = estadoAsist;
+            }
+          }
+        }
+
+        sesionesEvaluables.add(
+          _InfoSesionProcesada(
+            duracionHoras: duracionHoras,
+            estadosPorId: estadosPorId,
+          ),
+        );
+      }
+
+      final List listaTemporal = [];
+      final double maxFallasPermitidas = totalHorasCurso * 0.2;
 
       double sumaPorcentajes = 0.0;
       int contCumplen = 0;
       int contRiesgo = 0;
       int contReprobados = 0;
 
-      // 3. Procesar cada estudiante y calcular sus fallas reales
-      for (var estDoc in estudiantesSnap.docs) {
-        final Map<String, dynamic> data = estDoc.data();
-        final String idEstudiante = estDoc.id;
-        final String nombre = data['nombreCompleto'] ?? 'Sin nombre';
-        final String codigo = data['codigo'] ?? data['documento'] ?? 'Sin ID';
+      // 5. Calcular horas y estado reglamentario de cada estudiante
+      for (final estDoc in estudiantesSnap.docs) {
+        final Map<String, dynamic> data = estDoc.data() as Map<String, dynamic>;
+        final String nombre =
+            (data['nombreCompleto'] ?? data['nombre'] ?? 'Sin nombre')
+                .toString()
+                .trim();
 
-        int fallasHoras = 0;
+        final String rawDocId = estDoc.id.trim();
+        final String docIdNorm = _normalizarId(rawDocId);
+        final String rawDocumento = (data['documento'] ?? '').toString().trim();
+        final String documento = _normalizarId(rawDocumento);
+        final String rawCodigo = (data['codigo'] ?? '').toString().trim();
+        final String codigo = _normalizarId(rawCodigo);
+        final String uid = _normalizarId(data['uid']);
 
-        // Iterar sobre las sesiones registradas
-        for (var sesionDoc in sesionesSnap.docs) {
-          final Map<String, dynamic> sesionData = sesionDoc.data();
-          final Map<String, dynamic> registros = Map<String, dynamic>.from(
-            sesionData['registrosAsistencia'] ?? {},
-          );
+        final String idVisible = documento.isNotEmpty
+            ? documento
+            : (codigo.isNotEmpty ? codigo : docIdNorm);
 
-          final String estadoEnClase = registros[idEstudiante] ?? 'Ausente';
-
-          // Asumiendo 2 horas académicas por sesión
-          if (estadoEnClase == 'Ausente' || estadoEnClase == 'Pendiente') {
-            fallasHoras += 2;
+        final Set candidatosId = {};
+        for (final posible in [
+          rawDocId,
+          docIdNorm,
+          rawDocumento,
+          documento,
+          rawCodigo,
+          codigo,
+          uid,
+        ]) {
+          if (posible.isNotEmpty) {
+            candidatosId.add(posible);
           }
         }
 
-        int horasAsistidas = totalHorasCurso - fallasHoras;
-        if (horasAsistidas < 0) horasAsistidas = 0;
+        int fallasHoras = 0;
 
-        double porcentaje = (horasAsistidas / totalHorasCurso) * 100.0;
+        for (final itemSesion in sesionesEvaluables) {
+          final _InfoSesionProcesada sesion =
+              itemSesion as _InfoSesionProcesada;
+          String? estadoEnClase;
+          for (final itemId in candidatosId) {
+            final String id = itemId.toString();
+            if (sesion.estadosPorId.containsKey(id)) {
+              estadoEnClase = sesion.estadosPorId[id];
+              break;
+            }
+          }
+
+          final bool asistioOJustifico =
+              estadoEnClase == 'presente' ||
+              estadoEnClase == 'tardanza' ||
+              estadoEnClase == 'justificada';
+
+          if (!asistioOJustifico) {
+            fallasHoras += sesion.duracionHoras;
+          }
+        }
+
+        final int horasAsistidas = (totalHorasCurso - fallasHoras).clamp(
+          0,
+          totalHorasCurso,
+        );
+        final double porcentaje = totalHorasCurso > 0
+            ? (horasAsistidas / totalHorasCurso) * 100.0
+            : 100.0;
         sumaPorcentajes += porcentaje;
 
-        // Categorización según la regla del 80%
         String estado;
         Color colorEstado;
         String textoProgreso;
 
-        if (fallasHoras > limiteFallasHoras) {
+        if (fallasHoras > maxFallasPermitidas) {
           estado = 'Reprobada';
           colorEstado = Colors.red;
           textoProgreso = 'Reprobada por inasistencia:';
           contReprobados++;
-        } else if (fallasHoras >= 6) {
+        } else if (fallasHoras > 0 &&
+            fallasHoras >= (maxFallasPermitidas - 2)) {
+          final int margenRestante = (maxFallasPermitidas.floor() - fallasHoras)
+              .clamp(0, totalHorasCurso);
           estado = 'Riesgo';
           colorEstado = Colors.orange.shade700;
-          textoProgreso =
-              'Falta ${limiteFallasHoras - fallasHoras + 1} hr para 80%:';
+          textoProgreso = margenRestante == 0
+              ? 'Al límite del 80%:'
+              : 'Margen de $margenRestante hr para 80%:';
           contRiesgo++;
         } else {
           estado = 'Cumple';
@@ -192,7 +326,7 @@ class _ReporteCursoScreenState extends State<ReporteCursoScreen> {
 
         listaTemporal.add({
           'nombre': nombre,
-          'id': codigo,
+          'id': idVisible,
           'estado': estado,
           'textoProgreso': textoProgreso,
           'horas': '$horasAsistidas/$totalHorasCurso horas',
@@ -203,44 +337,54 @@ class _ReporteCursoScreenState extends State<ReporteCursoScreen> {
         });
       }
 
-      setState(() {
-        _todosLosEstudiantes = listaTemporal;
-        _estudiantesFiltrados = List.from(_todosLosEstudiantes);
-        _totalMatriculados = _todosLosEstudiantes.length;
-        _cumplen = contCumplen;
-        _enRiesgo = contRiesgo;
-        _reprobados = contReprobados;
-        _promedioGeneral = _totalMatriculados > 0
-            ? (sumaPorcentajes / _totalMatriculados)
-            : 0.0;
-        _cargando = false;
-      });
+      if (mounted) {
+        setState(() {
+          _totalHorasCurso = totalHorasCurso;
+          _todosLosEstudiantes = listaTemporal;
+          _aplicarFiltroLocal(_controladorBusqueda.text);
+          _totalMatriculados = _todosLosEstudiantes.length;
+          _cumplen = contCumplen;
+          _enRiesgo = contRiesgo;
+          _reprobados = contReprobados;
+          _promedioGeneral = _totalMatriculados > 0
+              ? (sumaPorcentajes / _totalMatriculados)
+              : 0.0;
+          _cargando = false;
+        });
+      }
     } catch (e) {
-      debugPrint("Error cargando datos de asistencia: $e");
+      debugPrint('Error cargando datos de asistencia: $e');
       if (mounted) {
         setState(() => _cargando = false);
       }
     }
   }
 
+  void _aplicarFiltroLocal(String texto) {
+    if (texto.trim().isEmpty) {
+      _estudiantesFiltrados = List.from(_todosLosEstudiantes);
+    } else {
+      final busquedaLower = texto.toLowerCase();
+      _estudiantesFiltrados = _todosLosEstudiantes.where((item) {
+        final Map<String, dynamic> est = item as Map<String, dynamic>;
+        final nombreLower = est['nombre'].toString().toLowerCase();
+        final idLower = est['id'].toString().toLowerCase();
+        return nombreLower.contains(busquedaLower) ||
+            idLower.contains(busquedaLower);
+      }).toList();
+    }
+  }
+
   void _filtrarEstudiantes(String texto) {
     setState(() {
-      if (texto.trim().isEmpty) {
-        _estudiantesFiltrados = List.from(_todosLosEstudiantes);
-      } else {
-        final busquedaLower = texto.toLowerCase();
-        _estudiantesFiltrados = _todosLosEstudiantes.where((est) {
-          final nombreLower = est['nombre'].toString().toLowerCase();
-          final idLower = est['id'].toString().toLowerCase();
-          return nombreLower.contains(busquedaLower) ||
-              idLower.contains(busquedaLower);
-        }).toList();
-      }
+      _aplicarFiltroLocal(texto);
     });
   }
 
   @override
   Widget build(BuildContext context) {
+    final int horasMinimasRequeridas = (_totalHorasCurso * 0.8).ceil();
+
     return Scaffold(
       backgroundColor: const Color(0xFFF4F7FC),
       appBar: AppBar(
@@ -265,17 +409,18 @@ class _ReporteCursoScreenState extends State<ReporteCursoScreen> {
         ),
         actions: [
           IconButton(
-            icon: const Icon(Icons.notifications_none, color: Colors.black),
-            onPressed: () {},
+            icon: const Icon(Icons.refresh, color: Colors.black87),
+            tooltip: 'Actualizar métricas',
+            onPressed: _cargarDatosDesdeFirebase,
           ),
           const Padding(
             padding: EdgeInsets.only(right: 16.0),
             child: CircleAvatar(
-              backgroundColor: Colors.transparent, // Fondo transparente
+              backgroundColor: Colors.transparent,
               backgroundImage: AssetImage(
                 'recursos/imagenes/logo_presente.png',
               ),
-              radius: 18, // Un poco más grande para mejor visibilidad
+              radius: 18,
             ),
           ),
         ],
@@ -289,7 +434,6 @@ class _ReporteCursoScreenState extends State<ReporteCursoScreen> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  // 1. CABECERA VERDE DEL CURSO
                   Container(
                     width: double.infinity,
                     padding: const EdgeInsets.all(20),
@@ -326,9 +470,9 @@ class _ReporteCursoScreenState extends State<ReporteCursoScreen> {
                               size: 16,
                             ),
                             const SizedBox(width: 4),
-                            const Text(
-                              '36 horas\nsemestrales',
-                              style: TextStyle(
+                            Text(
+                              '$_totalHorasCurso horas\nsemestrales',
+                              style: const TextStyle(
                                 color: Colors.white70,
                                 fontSize: 12,
                               ),
@@ -353,8 +497,6 @@ class _ReporteCursoScreenState extends State<ReporteCursoScreen> {
                     ),
                   ),
                   const SizedBox(height: 20),
-
-                  // 2. MÉTRICAS GLOBALES DE ASISTENCIA
                   Container(
                     padding: const EdgeInsets.all(20),
                     decoration: BoxDecoration(
@@ -387,7 +529,6 @@ class _ReporteCursoScreenState extends State<ReporteCursoScreen> {
                         const SizedBox(height: 20),
                         Row(
                           children: [
-                            // Gráfica Circular Dinámica
                             SizedBox(
                               width: 100,
                               height: 100,
@@ -430,7 +571,6 @@ class _ReporteCursoScreenState extends State<ReporteCursoScreen> {
                               ),
                             ),
                             const SizedBox(width: 24),
-                            // Leyenda de Estados
                             Expanded(
                               child: Column(
                                 children: [
@@ -457,28 +597,26 @@ class _ReporteCursoScreenState extends State<ReporteCursoScreen> {
                           ],
                         ),
                         const SizedBox(height: 24),
-
-                        // Banner Requisito de Permanencia
                         Container(
                           padding: const EdgeInsets.all(12),
                           decoration: BoxDecoration(
                             color: const Color(0xFFF4F4FA),
                             borderRadius: BorderRadius.circular(12),
                           ),
-                          child: const Row(
+                          child: Row(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
-                              Icon(
+                              const Icon(
                                 Icons.verified_user_outlined,
                                 color: Color(0xFF2B5B84),
                                 size: 18,
                               ),
-                              SizedBox(width: 8),
+                              const SizedBox(width: 8),
                               Expanded(
                                 child: Column(
                                   crossAxisAlignment: CrossAxisAlignment.start,
                                   children: [
-                                    Text(
+                                    const Text(
                                       'Requisito de permanencia',
                                       style: TextStyle(
                                         fontWeight: FontWeight.bold,
@@ -486,10 +624,10 @@ class _ReporteCursoScreenState extends State<ReporteCursoScreen> {
                                         color: Color(0xFF2B5B84),
                                       ),
                                     ),
-                                    SizedBox(height: 4),
+                                    const SizedBox(height: 4),
                                     Text(
-                                      'Mínimo 80% de asistencia presencial sobre 36 horas totales (29 horas mínimas obligatorias).',
-                                      style: TextStyle(
+                                      'Mínimo 80% de asistencia presencial sobre $_totalHorasCurso horas totales ($horasMinimasRequeridas horas mínimas obligatorias).',
+                                      style: const TextStyle(
                                         fontSize: 11,
                                         color: Colors.black87,
                                       ),
@@ -504,15 +642,11 @@ class _ReporteCursoScreenState extends State<ReporteCursoScreen> {
                     ),
                   ),
                   const SizedBox(height: 20),
-
-                  // 3. BOTÓN EXPORTAR A EXCEL
                   SizedBox(
                     width: double.infinity,
                     height: 50,
                     child: ElevatedButton.icon(
-                      onPressed: () {
-                        _exportarAExcel();
-                      },
+                      onPressed: _exportarAExcel,
                       style: ElevatedButton.styleFrom(
                         backgroundColor: const Color(0xFF00382A),
                         shape: RoundedRectangleBorder(
@@ -535,8 +669,6 @@ class _ReporteCursoScreenState extends State<ReporteCursoScreen> {
                     ),
                   ),
                   const SizedBox(height: 24),
-
-                  // 4. BARRA DE BÚSQUEDA
                   TextField(
                     controller: _controladorBusqueda,
                     onChanged: _filtrarEstudiantes,
@@ -557,8 +689,6 @@ class _ReporteCursoScreenState extends State<ReporteCursoScreen> {
                     ),
                   ),
                   const SizedBox(height: 16),
-
-                  // 5. ENCABEZADO DE LA LISTA
                   Row(
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
@@ -579,8 +709,6 @@ class _ReporteCursoScreenState extends State<ReporteCursoScreen> {
                     ],
                   ),
                   const SizedBox(height: 16),
-
-                  // 6. LISTA DINÁMICA DE ESTUDIANTES
                   _estudiantesFiltrados.isEmpty
                       ? const Padding(
                           padding: EdgeInsets.all(40.0),
@@ -596,7 +724,9 @@ class _ReporteCursoScreenState extends State<ReporteCursoScreen> {
                           physics: const NeverScrollableScrollPhysics(),
                           itemCount: _estudiantesFiltrados.length,
                           itemBuilder: (context, index) {
-                            final est = _estudiantesFiltrados[index];
+                            final Map<String, dynamic> est =
+                                _estudiantesFiltrados[index]
+                                    as Map<String, dynamic>;
                             return Padding(
                               padding: const EdgeInsets.only(bottom: 12.0),
                               child: _construirTarjetaEstudiante(
@@ -622,16 +752,22 @@ class _ReporteCursoScreenState extends State<ReporteCursoScreen> {
     return Row(
       mainAxisAlignment: MainAxisAlignment.spaceBetween,
       children: [
-        Row(
-          children: [
-            Icon(Icons.circle, size: 10, color: color),
-            const SizedBox(width: 8),
-            Text(
-              texto,
-              style: const TextStyle(fontSize: 12, color: Colors.black87),
-            ),
-          ],
+        Expanded(
+          child: Row(
+            children: [
+              Icon(Icons.circle, size: 10, color: color),
+              const SizedBox(width: 8),
+              Flexible(
+                child: Text(
+                  texto,
+                  style: const TextStyle(fontSize: 12, color: Colors.black87),
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ),
+            ],
+          ),
         ),
+        const SizedBox(width: 8),
         Text(
           valor,
           style: TextStyle(
@@ -668,7 +804,7 @@ class _ReporteCursoScreenState extends State<ReporteCursoScreen> {
       colorTextoInferior = Colors.black54;
     }
 
-    Color colorHoras = estado == 'Reprobada'
+    final Color colorHoras = estado == 'Reprobada'
         ? Colors.red
         : (estado == 'Riesgo'
               ? Colors.orange.shade700
@@ -754,14 +890,18 @@ class _ReporteCursoScreenState extends State<ReporteCursoScreen> {
             child: Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
-                Text(
-                  textoProgreso,
-                  style: TextStyle(
-                    color: colorTextoInferior,
-                    fontSize: 11,
-                    fontWeight: FontWeight.w500,
+                Flexible(
+                  child: Text(
+                    textoProgreso,
+                    style: TextStyle(
+                      color: colorTextoInferior,
+                      fontSize: 11,
+                      fontWeight: FontWeight.w500,
+                    ),
+                    overflow: TextOverflow.ellipsis,
                   ),
                 ),
+                const SizedBox(width: 8),
                 RichText(
                   text: TextSpan(
                     style: const TextStyle(
@@ -790,4 +930,14 @@ class _ReporteCursoScreenState extends State<ReporteCursoScreen> {
       ),
     );
   }
+}
+
+class _InfoSesionProcesada {
+  final int duracionHoras;
+  final Map<String, String> estadosPorId;
+
+  const _InfoSesionProcesada({
+    required this.duracionHoras,
+    required this.estadosPorId,
+  });
 }

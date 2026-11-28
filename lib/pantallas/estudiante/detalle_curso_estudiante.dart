@@ -1,9 +1,10 @@
 import 'package:flutter/material.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:firebase_auth/firebase_auth.dart';
 
 import 'historial_estudiante.dart';
 
-class DetalleCursoEstudiante extends StatelessWidget {
+class DetalleCursoEstudiante extends StatefulWidget {
   final String cursoId;
   final Map<String, dynamic> datosCurso;
 
@@ -13,10 +14,61 @@ class DetalleCursoEstudiante extends StatelessWidget {
     required this.datosCurso,
   });
 
+  @override
+  State<DetalleCursoEstudiante> createState() => _DetalleCursoEstudianteState();
+}
+
+class _DetalleCursoEstudianteState extends State<DetalleCursoEstudiante> {
   static const Color _colorEstudiante = Color(0xFFB02A37);
   static const Color _colorFondo = Color(0xFFF8F9FA);
   static const Color _colorVerdeOscuro = Color(0xFF0F5132);
   static const Color _colorVerdeFondo = Color(0xFFD1E7DD);
+
+  List<String> _identificadoresEstudiante = [];
+  String _inicialesEstudiante = 'ES';
+
+  @override
+  void initState() {
+    super.initState();
+    _cargarIdentidadEstudiante();
+  }
+
+  Future<void> _cargarIdentidadEstudiante() async {
+    final User? user = FirebaseAuth.instance.currentUser;
+    if (user == null) return;
+
+    final Set<String> ids = {user.uid};
+    String iniciales = 'ES';
+
+    try {
+      final DocumentSnapshot doc = await FirebaseFirestore.instance
+          .collection('usuarios')
+          .doc(user.uid)
+          .get();
+
+      if (doc.exists && doc.data() != null) {
+        final Map<String, dynamic> data = doc.data() as Map<String, dynamic>;
+        final String documento = (data['documento'] ?? '').toString().trim();
+        final String codigo = (data['codigo'] ?? '').toString().trim();
+        final String nombre = (data['nombre'] ?? '').toString().trim();
+
+        if (documento.isNotEmpty) ids.add(documento);
+        if (codigo.isNotEmpty) ids.add(codigo);
+        if (nombre.isNotEmpty) {
+          iniciales = _obtenerIniciales(nombre);
+        }
+      }
+    } catch (_) {
+      // Mantiene el fallback con uid
+    }
+
+    if (mounted) {
+      setState(() {
+        _identificadoresEstudiante = ids.toList();
+        _inicialesEstudiante = iniciales;
+      });
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -27,33 +79,181 @@ class DetalleCursoEstudiante extends StatelessWidget {
         child: StreamBuilder<DocumentSnapshot>(
           stream: FirebaseFirestore.instance
               .collection('cursos')
-              .doc(cursoId)
+              .doc(widget.cursoId)
               .snapshots(),
-          builder: (context, snapshot) {
+          builder: (context, cursoSnapshot) {
             final Map<String, dynamic> cursoActual =
-                (snapshot.hasData && snapshot.data!.exists)
-                ? (snapshot.data!.data() as Map<String, dynamic>)
-                : datosCurso;
+                (cursoSnapshot.hasData && cursoSnapshot.data!.exists)
+                ? (cursoSnapshot.data!.data() as Map<String, dynamic>)
+                : widget.datosCurso;
 
-            return SingleChildScrollView(
-              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  _construirTarjetaInfoCurso(cursoActual),
-                  const SizedBox(height: 16),
-                  _construirBannerClaseEnCurso(context),
-                  const SizedBox(height: 16),
-                  _construirTarjetaAvanceAsistencia(cursoActual),
-                  const SizedBox(height: 16),
-                  _construirBotonHistorial(context),
-                  const SizedBox(height: 24),
-                ],
-              ),
+            return StreamBuilder<QuerySnapshot>(
+              stream: FirebaseFirestore.instance
+                  .collection('cursos')
+                  .doc(widget.cursoId)
+                  .collection('sesiones')
+                  .snapshots(),
+              builder: (context, sesionesSnapshot) {
+                final List<QueryDocumentSnapshot> sesionesDocs =
+                    sesionesSnapshot.hasData ? sesionesSnapshot.data!.docs : [];
+
+                return FutureBuilder<_ResumenAsistenciaCurso>(
+                  future: _calcularResumenAsistencia(sesionesDocs),
+                  builder: (context, resumenSnapshot) {
+                    final _ResumenAsistenciaCurso resumen =
+                        resumenSnapshot.data ??
+                        const _ResumenAsistenciaCurso.vacio();
+
+                    return SingleChildScrollView(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 16,
+                        vertical: 12,
+                      ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          _construirTarjetaInfoCurso(cursoActual),
+                          if (resumen.hayClaseActiva) ...[
+                            const SizedBox(height: 16),
+                            _construirBannerClaseEnCurso(
+                              context,
+                              yaMarco: resumen.yaMarcoClaseActiva,
+                            ),
+                          ],
+                          const SizedBox(height: 16),
+                          _construirTarjetaAvanceAsistencia(
+                            cursoActual,
+                            resumen,
+                          ),
+                          const SizedBox(height: 16),
+                          _construirBotonHistorial(
+                            context,
+                            totalSesiones: sesionesDocs.length,
+                          ),
+                          const SizedBox(height: 24),
+                        ],
+                      ),
+                    );
+                  },
+                );
+              },
             );
           },
         ),
       ),
+    );
+  }
+
+  Future<_ResumenAsistenciaCurso> _calcularResumenAsistencia(
+    List<QueryDocumentSnapshot> sesionesDocs,
+  ) async {
+    if (sesionesDocs.isEmpty) {
+      return const _ResumenAsistenciaCurso.vacio();
+    }
+
+    final List<String> ids = _identificadoresEstudiante.isNotEmpty
+        ? _identificadoresEstudiante
+        : [
+            if (FirebaseAuth.instance.currentUser != null)
+              FirebaseAuth.instance.currentUser!.uid,
+          ];
+
+    int horasAsistidas = 0;
+    int horasDictadas = 0;
+    int asistidas = 0;
+    int tardanzas = 0;
+    int faltas = 0;
+    int justificadas = 0;
+    bool hayClaseActiva = false;
+    bool yaMarcoClaseActiva = false;
+
+    for (final QueryDocumentSnapshot sesionDoc in sesionesDocs) {
+      final Map<String, dynamic> sesionData =
+          sesionDoc.data() as Map<String, dynamic>;
+      final String estadoSesion = (sesionData['estado'] ?? '')
+          .toString()
+          .toLowerCase()
+          .trim();
+      final bool esActiva =
+          estadoSesion == 'activa' ||
+          estadoSesion == 'en_curso' ||
+          sesionData['activa'] == true;
+
+      final int duracionHoras = (sesionData['duracionHoras'] is num)
+          ? (sesionData['duracionHoras'] as num).toInt()
+          : 2;
+
+      String? estadoAsistencia;
+
+      // 1. Buscar en la subcolección asistencias por cualquiera de los IDs del estudiante
+      for (final String id in ids) {
+        final DocumentSnapshot asistDoc = await sesionDoc.reference
+            .collection('asistencias')
+            .doc(id)
+            .get();
+        if (asistDoc.exists && asistDoc.data() != null) {
+          final Map<String, dynamic> asistData =
+              asistDoc.data() as Map<String, dynamic>;
+          estadoAsistencia = (asistData['estado'] ?? '')
+              .toString()
+              .toLowerCase()
+              .trim();
+          break;
+        }
+      }
+
+      // 2. Fallback al mapa registrosAsistencia si el docente consolidó lista manual
+      if (estadoAsistencia == null || estadoAsistencia.isEmpty) {
+        final dynamic rawRegistros = sesionData['registrosAsistencia'];
+        if (rawRegistros is Map) {
+          for (final String id in ids) {
+            if (rawRegistros.containsKey(id)) {
+              estadoAsistencia = (rawRegistros[id] ?? '')
+                  .toString()
+                  .toLowerCase()
+                  .trim();
+              break;
+            }
+          }
+        }
+      }
+
+      if (esActiva) {
+        hayClaseActiva = true;
+        if (estadoAsistencia == 'presente' ||
+            estadoAsistencia == 'tardanza' ||
+            estadoAsistencia == 'justificada') {
+          yaMarcoClaseActiva = true;
+        }
+      }
+
+      if (estadoAsistencia == 'presente') {
+        asistidas++;
+        horasAsistidas += duracionHoras;
+        horasDictadas += duracionHoras;
+      } else if (estadoAsistencia == 'tardanza') {
+        tardanzas++;
+        horasAsistidas += duracionHoras;
+        horasDictadas += duracionHoras;
+      } else if (estadoAsistencia == 'justificada') {
+        justificadas++;
+        horasAsistidas += duracionHoras;
+        horasDictadas += duracionHoras;
+      } else if (!esActiva) {
+        faltas++;
+        horasDictadas += duracionHoras;
+      }
+    }
+
+    return _ResumenAsistenciaCurso(
+      horasAsistidas: horasAsistidas,
+      horasDictadas: horasDictadas,
+      asistidas: asistidas,
+      tardanzas: tardanzas,
+      faltas: faltas,
+      justificadas: justificadas,
+      hayClaseActiva: hayClaseActiva,
+      yaMarcoClaseActiva: yaMarcoClaseActiva,
     );
   }
 
@@ -116,17 +316,53 @@ class DetalleCursoEstudiante extends StatelessWidget {
       actions: [
         IconButton(
           icon: const Icon(Icons.info_outline, color: Colors.black87, size: 22),
-          onPressed: () {},
+          onPressed: () => _mostrarInfoReglamento(context),
         ),
-        const Padding(
-          padding: EdgeInsets.only(right: 16, left: 4),
+        Padding(
+          padding: const EdgeInsets.only(right: 16, left: 4),
           child: CircleAvatar(
             radius: 16,
-            backgroundColor: Color(0xFFE5E7EB),
-            child: Icon(Icons.person, size: 18, color: Colors.black54),
+            backgroundColor: const Color(0xFFFDECEE),
+            child: Text(
+              _inicialesEstudiante,
+              style: const TextStyle(
+                fontSize: 11,
+                fontWeight: FontWeight.bold,
+                color: _colorEstudiante,
+              ),
+            ),
           ),
         ),
       ],
+    );
+  }
+
+  void _mostrarInfoReglamento(BuildContext context) {
+    showDialog(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+        title: const Text(
+          'Control de Asistencia',
+          style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+        ),
+        content: const Text(
+          'De acuerdo con el Reglamento Estudiantil de la Universidad de la Amazonia, debes mantener al menos el 80% de asistencia sobre las horas dictadas para presentar la evaluación final.',
+          style: TextStyle(fontSize: 13, height: 1.4),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text(
+              'Entendido',
+              style: TextStyle(
+                color: _colorEstudiante,
+                fontWeight: FontWeight.bold,
+              ),
+            ),
+          ),
+        ],
+      ),
     );
   }
 
@@ -172,7 +408,6 @@ class DetalleCursoEstudiante extends StatelessWidget {
   }
 
   Widget _construirTarjetaInfoCurso(Map<String, dynamic> curso) {
-    // Campos exactos del mockup: codigo, grupo, nombreAsignatura, diasSemana, horario, salon, bloque, docenteUid
     final String codigo = (curso['codigo'] ?? 'ASIG').toString().trim();
     final String grupo = (curso['grupo'] ?? 'Grupo 01').toString().trim();
     final String nombreAsignatura =
@@ -364,9 +599,8 @@ class DetalleCursoEstudiante extends StatelessWidget {
                 final String rawNombre = (data?['nombre'] ?? '')
                     .toString()
                     .trim();
-                final String rawCorreo = (data?['correo'] ?? '')
-                    .toString()
-                    .trim();
+                final String rawCorreo =
+                    (data?['correo'] ?? data?['email'] ?? '').toString().trim();
 
                 if (rawNombre.isNotEmpty) {
                   nombreDocente = 'Prof. $rawNombre';
@@ -428,46 +662,57 @@ class DetalleCursoEstudiante extends StatelessWidget {
     );
   }
 
-  Widget _construirBannerClaseEnCurso(BuildContext context) {
+  Widget _construirBannerClaseEnCurso(
+    BuildContext context, {
+    required bool yaMarco,
+  }) {
+    final Color fondoBanner = yaMarco
+        ? const Color(0xFFE8F5EE)
+        : const Color(0xFFEEF0F8);
+    final Color colorPunto = yaMarco ? _colorVerdeOscuro : _colorEstudiante;
+    final Color fondoPunto = yaMarco
+        ? _colorVerdeFondo
+        : const Color(0xFFFDECEE);
+
     return GestureDetector(
       onTap: () => Navigator.pop(context),
       child: Container(
         padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
         decoration: BoxDecoration(
-          color: const Color(0xFFEEF0F8),
+          color: fondoBanner,
           borderRadius: BorderRadius.circular(16),
         ),
         child: Row(
           children: [
             Container(
               padding: const EdgeInsets.all(6),
-              decoration: const BoxDecoration(
-                color: Color(0xFFFDECEE),
+              decoration: BoxDecoration(
+                color: fondoPunto,
                 shape: BoxShape.circle,
               ),
-              child: const Icon(
-                Icons.circle,
-                size: 10,
-                color: _colorEstudiante,
-              ),
+              child: Icon(Icons.circle, size: 10, color: colorPunto),
             ),
             const SizedBox(width: 10),
-            const Expanded(
+            Expanded(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(
-                    'Hay una clase en curso ahora',
-                    style: TextStyle(
+                    yaMarco
+                        ? 'Asistencia confirmada en vivo'
+                        : 'Hay una clase en curso ahora',
+                    style: const TextStyle(
                       fontSize: 12,
                       fontWeight: FontWeight.bold,
                       color: Colors.black87,
                     ),
                   ),
-                  SizedBox(height: 2),
+                  const SizedBox(height: 2),
                   Text(
-                    'Ve a Inicio para marcar tu asistencia',
-                    style: TextStyle(fontSize: 11, color: Colors.black54),
+                    yaMarco
+                        ? 'Ya registraste tu presencia en esta sesión'
+                        : 'Ve a Inicio para marcar tu asistencia',
+                    style: const TextStyle(fontSize: 11, color: Colors.black54),
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                   ),
@@ -481,12 +726,12 @@ class DetalleCursoEstudiante extends StatelessWidget {
                 color: Colors.white,
                 borderRadius: BorderRadius.circular(20),
               ),
-              child: const Text(
-                'Sesión en vivo',
+              child: Text(
+                yaMarco ? 'Marcado' : 'Sesión en vivo',
                 style: TextStyle(
                   fontSize: 11,
                   fontWeight: FontWeight.bold,
-                  color: Colors.black87,
+                  color: yaMarco ? _colorVerdeOscuro : Colors.black87,
                 ),
               ),
             ),
@@ -496,7 +741,10 @@ class DetalleCursoEstudiante extends StatelessWidget {
     );
   }
 
-  Widget _construirTarjetaAvanceAsistencia(Map<String, dynamic> curso) {
+  Widget _construirTarjetaAvanceAsistencia(
+    Map<String, dynamic> curso,
+    _ResumenAsistenciaCurso resumen,
+  ) {
     final int intensidadHoras = (curso['intensidadHoras'] is num)
         ? (curso['intensidadHoras'] as num).toInt()
         : 36;
@@ -505,14 +753,27 @@ class DetalleCursoEstudiante extends StatelessWidget {
         ? '${metaMinimaHoras.toInt()}h'
         : '${metaMinimaHoras.toStringAsFixed(1)}h';
 
-    // Variables base listas para conectar con el registro de asistencias
-    const int horasAsistidas = 0;
-    const int asistidas = 0;
-    const int tardanzas = 0;
-    const int faltas = 0;
-    final double porcentaje = intensidadHoras > 0
-        ? (horasAsistidas / intensidadHoras) * 100
-        : 0.0;
+    final double porcentajeSobreDictadas = resumen.horasDictadas > 0
+        ? (resumen.horasAsistidas / resumen.horasDictadas) * 100
+        : 100.0;
+
+    String textoEstado = 'Al día';
+    Color colorEstadoTexto = _colorVerdeOscuro;
+    Color colorEstadoFondo = _colorVerdeFondo;
+
+    if (resumen.horasDictadas == 0) {
+      textoEstado = 'Sin sesiones';
+      colorEstadoTexto = Colors.black54;
+      colorEstadoFondo = const Color(0xFFF3F4F6);
+    } else if (porcentajeSobreDictadas < 70) {
+      textoEstado = 'Riesgo por fallas';
+      colorEstadoTexto = _colorEstudiante;
+      colorEstadoFondo = const Color(0xFFFDECEE);
+    } else if (porcentajeSobreDictadas < 80) {
+      textoEstado = 'En riesgo (<80%)';
+      colorEstadoTexto = const Color(0xFF9A3412);
+      colorEstadoFondo = const Color(0xFFFFEDD5);
+    }
 
     return Container(
       padding: const EdgeInsets.all(16),
@@ -563,15 +824,15 @@ class DetalleCursoEstudiante extends StatelessWidget {
                   vertical: 4,
                 ),
                 decoration: BoxDecoration(
-                  color: _colorVerdeFondo,
+                  color: colorEstadoFondo,
                   borderRadius: BorderRadius.circular(12),
                 ),
-                child: const Text(
-                  'Al día',
+                child: Text(
+                  textoEstado,
                   style: TextStyle(
                     fontSize: 11,
                     fontWeight: FontWeight.bold,
-                    color: _colorVerdeOscuro,
+                    color: colorEstadoTexto,
                   ),
                 ),
               ),
@@ -585,9 +846,9 @@ class DetalleCursoEstudiante extends StatelessWidget {
               RichText(
                 text: TextSpan(
                   children: [
-                    const TextSpan(
-                      text: '$horasAsistidas ',
-                      style: TextStyle(
+                    TextSpan(
+                      text: '${resumen.horasAsistidas} ',
+                      style: const TextStyle(
                         fontSize: 28,
                         fontWeight: FontWeight.bold,
                         color: Colors.black87,
@@ -608,7 +869,9 @@ class DetalleCursoEstudiante extends StatelessWidget {
                 crossAxisAlignment: CrossAxisAlignment.end,
                 children: [
                   Text(
-                    '${porcentaje.toStringAsFixed(1)}%',
+                    resumen.horasDictadas == 0
+                        ? '0.0%'
+                        : '${porcentajeSobreDictadas.toStringAsFixed(1)}%',
                     style: const TextStyle(
                       fontSize: 18,
                       fontWeight: FontWeight.bold,
@@ -616,7 +879,7 @@ class DetalleCursoEstudiante extends StatelessWidget {
                     ),
                   ),
                   Text(
-                    'Meta mín: 80% ($textoMeta)',
+                    'De ${resumen.horasDictadas}h dictadas • Meta: $textoMeta',
                     style: const TextStyle(fontSize: 11, color: Colors.black54),
                   ),
                 ],
@@ -628,13 +891,11 @@ class DetalleCursoEstudiante extends StatelessWidget {
             borderRadius: BorderRadius.circular(6),
             child: LinearProgressIndicator(
               value: intensidadHoras > 0
-                  ? (horasAsistidas / intensidadHoras).clamp(0.0, 1.0)
+                  ? (resumen.horasAsistidas / intensidadHoras).clamp(0.0, 1.0)
                   : 0.0,
               minHeight: 8,
               backgroundColor: const Color(0xFFE5E7EB),
-              valueColor: const AlwaysStoppedAnimation<Color>(
-                _colorVerdeOscuro,
-              ),
+              valueColor: AlwaysStoppedAnimation<Color>(colorEstadoTexto),
             ),
           ),
           const SizedBox(height: 6),
@@ -664,21 +925,27 @@ class DetalleCursoEstudiante extends StatelessWidget {
           Row(
             children: [
               _construirCajaMetrica(
-                valor: '$asistidas',
+                valor: '${resumen.asistidas}',
                 etiqueta: 'Asistidas',
                 colorValor: _colorVerdeOscuro,
               ),
-              const SizedBox(width: 10),
+              const SizedBox(width: 8),
               _construirCajaMetrica(
-                valor: '$tardanzas',
+                valor: '${resumen.tardanzas}',
                 etiqueta: 'Tardanza',
+                colorValor: const Color(0xFFB45309),
+              ),
+              const SizedBox(width: 8),
+              _construirCajaMetrica(
+                valor: '${resumen.faltas}',
+                etiqueta: 'Faltas',
                 colorValor: _colorEstudiante,
               ),
-              const SizedBox(width: 10),
+              const SizedBox(width: 8),
               _construirCajaMetrica(
-                valor: '$faltas',
-                etiqueta: 'Faltas',
-                colorValor: Colors.black87,
+                valor: '${resumen.justificadas}',
+                etiqueta: 'Justif.',
+                colorValor: const Color(0xFF3949AB),
               ),
             ],
           ),
@@ -741,7 +1008,7 @@ class DetalleCursoEstudiante extends StatelessWidget {
   }) {
     return Expanded(
       child: Container(
-        padding: const EdgeInsets.symmetric(vertical: 14),
+        padding: const EdgeInsets.symmetric(vertical: 12),
         decoration: BoxDecoration(
           color: const Color(0xFFF8F9FA),
           borderRadius: BorderRadius.circular(14),
@@ -751,7 +1018,7 @@ class DetalleCursoEstudiante extends StatelessWidget {
             Text(
               valor,
               style: TextStyle(
-                fontSize: 20,
+                fontSize: 19,
                 fontWeight: FontWeight.bold,
                 color: colorValor,
               ),
@@ -760,7 +1027,7 @@ class DetalleCursoEstudiante extends StatelessWidget {
             Text(
               etiqueta,
               style: const TextStyle(
-                fontSize: 11,
+                fontSize: 10,
                 color: Colors.black54,
                 fontWeight: FontWeight.w500,
               ),
@@ -771,7 +1038,10 @@ class DetalleCursoEstudiante extends StatelessWidget {
     );
   }
 
-  Widget _construirBotonHistorial(BuildContext context) {
+  Widget _construirBotonHistorial(
+    BuildContext context, {
+    required int totalSesiones,
+  }) {
     return Container(
       decoration: BoxDecoration(
         color: Colors.white,
@@ -792,31 +1062,47 @@ class DetalleCursoEstudiante extends StatelessWidget {
             Navigator.push(
               context,
               MaterialPageRoute(
-                builder: (_) => HistorialEstudiante(cursoIdInicial: cursoId),
+                builder: (_) =>
+                    HistorialEstudiante(cursoIdInicial: widget.cursoId),
               ),
             );
           },
-          child: const Padding(
-            padding: EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
             child: Row(
               children: [
-                CircleAvatar(
+                const CircleAvatar(
                   radius: 16,
                   backgroundColor: Color(0xFFFDECEE),
                   child: Icon(Icons.history, size: 18, color: _colorEstudiante),
                 ),
-                SizedBox(width: 12),
+                const SizedBox(width: 12),
                 Expanded(
-                  child: Text(
-                    'Ver Historial Completo de Sesiones',
-                    style: TextStyle(
-                      fontSize: 13,
-                      fontWeight: FontWeight.bold,
-                      color: Colors.black87,
-                    ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const Text(
+                        'Ver Historial Completo de Sesiones',
+                        style: TextStyle(
+                          fontSize: 13,
+                          fontWeight: FontWeight.bold,
+                          color: Colors.black87,
+                        ),
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        totalSesiones == 1
+                            ? '1 sesión registrada en este curso'
+                            : '$totalSesiones sesiones registradas en este curso',
+                        style: const TextStyle(
+                          fontSize: 11,
+                          color: Colors.black54,
+                        ),
+                      ),
+                    ],
                   ),
                 ),
-                Icon(Icons.chevron_right, color: Colors.black54),
+                const Icon(Icons.chevron_right, color: Colors.black54),
               ],
             ),
           ),
@@ -824,4 +1110,36 @@ class DetalleCursoEstudiante extends StatelessWidget {
       ),
     );
   }
+}
+
+class _ResumenAsistenciaCurso {
+  final int horasAsistidas;
+  final int horasDictadas;
+  final int asistidas;
+  final int tardanzas;
+  final int faltas;
+  final int justificadas;
+  final bool hayClaseActiva;
+  final bool yaMarcoClaseActiva;
+
+  const _ResumenAsistenciaCurso({
+    required this.horasAsistidas,
+    required this.horasDictadas,
+    required this.asistidas,
+    required this.tardanzas,
+    required this.faltas,
+    required this.justificadas,
+    required this.hayClaseActiva,
+    required this.yaMarcoClaseActiva,
+  });
+
+  const _ResumenAsistenciaCurso.vacio()
+    : horasAsistidas = 0,
+      horasDictadas = 0,
+      asistidas = 0,
+      tardanzas = 0,
+      faltas = 0,
+      justificadas = 0,
+      hayClaseActiva = false,
+      yaMarcoClaseActiva = false;
 }
