@@ -25,51 +25,41 @@ class ListaManual extends StatefulWidget {
 class _ListaManualState extends State<ListaManual> {
   final CardSwiperController _swiperController = CardSwiperController();
 
-  // Reemplazamos los datos de prueba por los reales
-  List<Map<String, dynamic>> _estudiantesReales = [];
-  // Variables para llevar el conteo en tiempo real
+  List _estudiantesReales = [];
   int _presentes = 0;
   int _ausentes = 0;
   int _tardes = 0;
   int _tarjetasEvaluadas = 0;
 
-  // Aquí guardaremos el resultado final para enviarlo a Firebase
-  Map<String, String> _registroAsistencia = {};
-  bool _isLoading =
-      true; // Para mostrar un circulito de carga mientras bajan los datos
+  final Map<String, String> _registroAsistencia = {};
+  bool _isLoading = true;
 
   @override
   void initState() {
     super.initState();
-    _cargarEstudiantes(); // Llamamos a Firebase apenas se abre la pantalla
+    _cargarEstudiantes();
   }
 
-  // Función mágica que trae los estudiantes de Firebase
   Future<void> _cargarEstudiantes() async {
     try {
-      // 1. Buscamos en la ruta exacta que me mostraste en la foto
       final snapshot = await FirebaseFirestore.instance
           .collection('cursos')
           .doc(widget.cursoId)
           .collection('estudiantes')
           .get();
 
-      final List<Map<String, dynamic>> estudiantesTemp = [];
+      if (!mounted) return;
 
-      // 2. Recorremos cada estudiante que descargamos
+      final List estudiantesTemp = [];
+
       for (var doc in snapshot.docs) {
         final data = doc.data();
 
-        // 3. Adaptamos los datos de Firebase al diseño de nuestra tarjeta
         estudiantesTemp.add({
-          'id_firebase':
-              doc.id, // Guardamos el ID para luego guardar su asistencia
+          'id_firebase': doc.id,
           'nombre': data['nombreCompleto'] ?? 'Sin nombre',
           'iniciales': _obtenerIniciales(data['nombreCompleto'] ?? 'SN'),
           'codigo': data['codigo'] ?? 'Sin código',
-
-          // NOTA: Si en tu base de datos aún no tienes el semestre, programa o asistencia histórica,
-          // los dejamos con valores por defecto para que la tarjeta no se rompa visualmente.
           'semestre': data['semestre'] ?? 'Semestre N/A',
           'programa': data['programa'] ?? 'Ingeniería de Sistemas',
           'asistencia': '100%',
@@ -80,22 +70,25 @@ class _ListaManualState extends State<ListaManual> {
         });
       }
 
-      // 4. Actualizamos la pantalla con los datos reales
       setState(() {
         _estudiantesReales = estudiantesTemp;
         _isLoading = false;
       });
     } catch (e) {
-      print("Error cargando estudiantes: $e");
+      debugPrint("Error cargando estudiantes: $e");
+      if (!mounted) return;
       setState(() {
         _isLoading = false;
       });
     }
   }
 
-  // Función auxiliar para sacar las iniciales (Ej: Juan Perez -> JP)
   String _obtenerIniciales(String nombre) {
-    List<String> partes = nombre.trim().split(' ');
+    final List<String> partes = nombre
+        .trim()
+        .split(RegExp(r'\s+'))
+        .where((p) => p.isNotEmpty)
+        .toList();
     if (partes.isEmpty) return 'SN';
     if (partes.length == 1) return partes[0].substring(0, 1).toUpperCase();
     return (partes[0].substring(0, 1) + partes[1].substring(0, 1))
@@ -147,9 +140,6 @@ class _ListaManualState extends State<ListaManual> {
       body: SafeArea(
         child: Column(
           children: [
-            // ==========================================
-            // 1. CABECERA (Progreso y contadores - DINÁMICO)
-            // ==========================================
             Padding(
               padding: const EdgeInsets.symmetric(
                 horizontal: 24.0,
@@ -199,18 +189,17 @@ class _ListaManualState extends State<ListaManual> {
                     ],
                   ),
                   const SizedBox(height: 8),
-                  // Fila sin el "const" para permitir variables dinámicas
                   Row(
                     children: [
                       Text(
-                        '$_tarjetasEvaluadas', // <-- Contador dinámico
+                        '$_tarjetasEvaluadas',
                         style: const TextStyle(
                           fontSize: 24,
                           fontWeight: FontWeight.bold,
                         ),
                       ),
                       Text(
-                        ' de ${_estudiantesReales.length} estudiantes', // <-- Total real
+                        ' de ${_estudiantesReales.length} estudiantes',
                         style: const TextStyle(
                           fontSize: 14,
                           color: Colors.black54,
@@ -220,7 +209,6 @@ class _ListaManualState extends State<ListaManual> {
                   ),
                   const SizedBox(height: 12),
                   LinearProgressIndicator(
-                    // Evita división por cero si aún no cargan los datos
                     value: _estudiantesReales.isEmpty
                         ? 0
                         : (_tarjetasEvaluadas / _estudiantesReales.length),
@@ -236,19 +224,19 @@ class _ListaManualState extends State<ListaManual> {
                       mainAxisAlignment: MainAxisAlignment.spaceBetween,
                       children: [
                         _construirChipContador(
-                          'Presentes: $_presentes', // <-- Variable
+                          'Presentes: $_presentes',
                           const Color(0xFFE8F5EE),
                           const Color(0xFF00382A),
                         ),
                         const SizedBox(width: 8),
                         _construirChipContador(
-                          'Ausentes: $_ausentes', // <-- Variable
+                          'Ausentes: $_ausentes',
                           const Color(0xFFFFEAEA),
                           const Color(0xFFB02A37),
                         ),
                         const SizedBox(width: 8),
                         _construirChipContador(
-                          'Tardes: $_tardes', // <-- Variable
+                          'Tardes: $_tardes',
                           const Color(0xFFEFF0FB),
                           const Color(0xFF5C5C96),
                         ),
@@ -258,19 +246,13 @@ class _ListaManualState extends State<ListaManual> {
                 ],
               ),
             ),
-
-            // ==========================================
-            // 2. MOTOR DE TARJETAS (ESTRICTAMENTE COMO FUNCIONABA)
-            // ==========================================
             Expanded(
-              // Si está cargando, mostramos el circulito verde
               child: _isLoading
                   ? const Center(
                       child: CircularProgressIndicator(
                         color: Color(0xFF00382A),
                       ),
                     )
-                  // Si ya cargó pero no hay alumnos, mostramos un mensaje
                   : _estudiantesReales.isEmpty
                   ? const Center(
                       child: Text(
@@ -278,10 +260,8 @@ class _ListaManualState extends State<ListaManual> {
                         style: TextStyle(color: Colors.black54),
                       ),
                     )
-                  // Usamos un Stack para poner el mensaje de finalización en el fondo
                   : Stack(
                       children: [
-                        // 1. Mensaje de finalización (se revela al terminar las tarjetas)
                         Center(
                           child: Column(
                             mainAxisAlignment: MainAxisAlignment.center,
@@ -312,11 +292,9 @@ class _ListaManualState extends State<ListaManual> {
                             ],
                           ),
                         ),
-
-                        // 2. El motor de tarjetas encima
                         CardSwiper(
                           controller: _swiperController,
-                          isLoop: false, // <-- ¡LA MAGIA QUE DETIENE EL CICLO INFINITO!
+                          isLoop: false,
                           cardsCount: _estudiantesReales.length,
                           numberOfCardsDisplayed: _estudiantesReales.length == 1
                               ? 1
@@ -325,9 +303,7 @@ class _ListaManualState extends State<ListaManual> {
                             horizontal: 24.0,
                             vertical: 10.0,
                           ),
-
                           onSwipe: (previousIndex, currentIndex, direction) {
-                            // Rebote automático si tira hacia abajo
                             if (direction == CardSwiperDirection.bottom) {
                               Future.delayed(
                                 const Duration(milliseconds: 150),
@@ -338,7 +314,6 @@ class _ListaManualState extends State<ListaManual> {
                               return true;
                             }
 
-                            // Lógica matemática al deslizar
                             setState(() {
                               _tarjetasEvaluadas++;
                               String idEstudiante =
@@ -359,14 +334,11 @@ class _ListaManualState extends State<ListaManual> {
 
                             return true;
                           },
-
                           onUndo: (previousIndex, currentIndex, direction) {
                             setState(() {
                               String idEstudiante =
                                   _estudiantesReales[currentIndex]['id_firebase'];
 
-                              // 🔥 LA SOLUCIÓN: Si el estudiante nunca fue evaluado (ej. rebote hacia abajo),
-                              // cancelamos la acción para que no reste números a la fuerza.
                               if (!_registroAsistencia.containsKey(
                                 idEstudiante,
                               )) {
@@ -374,9 +346,7 @@ class _ListaManualState extends State<ListaManual> {
                               }
 
                               _tarjetasEvaluadas--;
-                              _registroAsistencia.remove(
-                                idEstudiante,
-                              ); // Borramos el registro previo
+                              _registroAsistencia.remove(idEstudiante);
 
                               if (direction == CardSwiperDirection.right) {
                                 _presentes--;
@@ -389,7 +359,6 @@ class _ListaManualState extends State<ListaManual> {
                             });
                             return true;
                           },
-
                           cardBuilder:
                               (
                                 context,
@@ -406,10 +375,6 @@ class _ListaManualState extends State<ListaManual> {
                       ],
                     ),
             ),
-
-            // ==========================================
-            // 3. BOTONES INFERIORES (DISEÑO ORIGINAL RESTAURADO)
-            // ==========================================
             Padding(
               padding: const EdgeInsets.symmetric(
                 horizontal: 24.0,
@@ -420,7 +385,6 @@ class _ListaManualState extends State<ListaManual> {
                   Row(
                     mainAxisAlignment: MainAxisAlignment.spaceEvenly,
                     children: [
-                      // Botón Rojo -> Ausente (Izquierda)
                       _construirBotonAccion(
                         Icons.close,
                         const Color(0xFFB02A37),
@@ -429,8 +393,6 @@ class _ListaManualState extends State<ListaManual> {
                           _swiperController.swipe(CardSwiperDirection.left);
                         },
                       ),
-
-                      // Botón Morado -> Tarde (Arriba - RESTAURADO)
                       _construirBotonAccion(
                         Icons.access_time,
                         const Color(0xFF5C5C96),
@@ -439,8 +401,6 @@ class _ListaManualState extends State<ListaManual> {
                           _swiperController.swipe(CardSwiperDirection.top);
                         },
                       ),
-
-                      // Botón Verde -> Presente (Derecha)
                       _construirBotonAccion(
                         Icons.check,
                         const Color(0xFF00382A),
@@ -453,16 +413,13 @@ class _ListaManualState extends State<ListaManual> {
                     ],
                   ),
                   const SizedBox(height: 24),
-
-                  // Botones Deshacer y Finalizar (RESTAURADOS AL DISEÑO ORIGINAL)
                   Row(
                     children: [
                       Expanded(
                         flex: 1,
                         child: OutlinedButton.icon(
                           onPressed: () {
-                            _swiperController
-                                .undo(); // ¡Ahora sí debe funcionar!
+                            _swiperController.undo();
                           },
                           icon: const Icon(Icons.undo, size: 16),
                           label: const Text(
@@ -482,9 +439,7 @@ class _ListaManualState extends State<ListaManual> {
                       Expanded(
                         flex: 2,
                         child: ElevatedButton.icon(
-                          // Reemplaza el onPressed de tu botón "Finalizar y Ver Resumen" por este:
                           onPressed: () {
-                            // Borramos el mensaje de prueba de la Fase 5 y navegamos al resumen real
                             Navigator.push(
                               context,
                               MaterialPageRoute(
@@ -492,9 +447,10 @@ class _ListaManualState extends State<ListaManual> {
                                   cursoId: widget.cursoId,
                                   nombreAsignatura: widget.nombreAsignatura,
                                   salon: widget.salon,
-                                  sesionId: widget.sesionId, // <-- Pasa el ID de hoy (2026-10-28)
-                                  estudiantes: _estudiantesReales,
-                                  registroPrevio: _registroAsistencia, // Pasa lo que el profe deslizó
+                                  sesionId: widget.sesionId,
+                                  estudiantes: _estudiantesReales
+                                      .cast<Map<String, dynamic>>(),
+                                  registroPrevio: _registroAsistencia,
                                 ),
                               ),
                             );
@@ -531,10 +487,6 @@ class _ListaManualState extends State<ListaManual> {
     );
   }
 
-  // =========================================================================
-  // MÉTODOS DE DIBUJO (TARJETA Y COMPONENTES NUEVOS)
-  // =========================================================================
-
   Widget _construirTarjetaEstudiante(
     Map<String, dynamic> estudiante,
     int numeroTurno,
@@ -552,7 +504,7 @@ class _ListaManualState extends State<ListaManual> {
           ),
         ],
       ),
-      padding: const EdgeInsets.all(16), // Reducido de 20 a 16
+      padding: const EdgeInsets.all(16),
       child: Column(
         children: [
           Row(
@@ -592,12 +544,12 @@ class _ListaManualState extends State<ListaManual> {
               ),
             ],
           ),
-          const SizedBox(height: 12), // Cambiado Spacer por SizedBox
+          const SizedBox(height: 12),
           Stack(
             alignment: Alignment.bottomRight,
             children: [
               CircleAvatar(
-                radius: 38, // Reducido de 45 a 38
+                radius: 38,
                 backgroundColor: const Color(0xFF00382A),
                 child: Text(
                   estudiante['iniciales'],
@@ -622,7 +574,7 @@ class _ListaManualState extends State<ListaManual> {
               ),
             ],
           ),
-          const SizedBox(height: 12), // Reducido de 16 a 12
+          const SizedBox(height: 12),
           Text(
             estudiante['nombre'],
             textAlign: TextAlign.center,
@@ -641,9 +593,9 @@ class _ListaManualState extends State<ListaManual> {
             estudiante['programa'],
             style: const TextStyle(fontSize: 12, color: Colors.black54),
           ),
-          const Spacer(), // Este Spacer ya no causará conflicto
+          const Spacer(),
           Container(
-            padding: const EdgeInsets.all(10), // Reducido de 12 a 10
+            padding: const EdgeInsets.all(10),
             decoration: BoxDecoration(
               color: const Color(0xFFF4F6F9),
               borderRadius: BorderRadius.circular(16),
@@ -699,7 +651,7 @@ class _ListaManualState extends State<ListaManual> {
               ],
             ),
           ),
-          const SizedBox(height: 12), // Reducido de 16 a 12
+          const SizedBox(height: 12),
           const Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
@@ -792,7 +744,7 @@ class _ListaManualState extends State<ListaManual> {
               color: esPrincipal ? Colors.white : color,
               size: esPrincipal ? 30 : 24,
             ),
-            onPressed: accion, // Aquí conectamos la acción real
+            onPressed: accion,
           ),
         ),
         const SizedBox(height: 8),

@@ -23,6 +23,7 @@ class _EstadoHomeEstudiante extends State<HomeEstudiante> {
   String _nombreEstudiante = 'Cargando...';
   String _documentoEstudiante = '';
   String _programaEstudiante = 'Ingeniería de Sistemas';
+  bool _alertasActivas = true;
   bool _cargando = true;
   Timer? _relojTimer;
 
@@ -39,6 +40,47 @@ class _EstadoHomeEstudiante extends State<HomeEstudiante> {
   void dispose() {
     _relojTimer?.cancel();
     super.dispose();
+  }
+
+  String _obtenerIniciales(String nombre) {
+    final List<String> partes = nombre
+        .trim()
+        .split(RegExp(r'\s+'))
+        .where((p) => p.isNotEmpty)
+        .toList();
+    if (partes.isEmpty || nombre == 'Cargando...') return 'ES';
+    if (partes.length == 1) {
+      return partes[0]
+          .substring(0, partes[0].length >= 2 ? 2 : 1)
+          .toUpperCase();
+    }
+    return '${partes[0][0]}${partes[1][0]}'.toUpperCase();
+  }
+
+  String _formatearPrograma(String raw) {
+    if (raw.isEmpty) return 'Ingeniería de Sistemas';
+    final List<String> conectores = [
+      'de',
+      'del',
+      'la',
+      'las',
+      'los',
+      'y',
+      'en',
+    ];
+    return raw
+        .toLowerCase()
+        .split(' ')
+        .where((p) => p.isNotEmpty)
+        .toList()
+        .asMap()
+        .entries
+        .map((entry) {
+          final palabra = entry.value;
+          if (entry.key > 0 && conectores.contains(palabra)) return palabra;
+          return '${palabra[0].toUpperCase()}${palabra.substring(1)}';
+        })
+        .join(' ');
   }
 
   Future<void> _obtenerDatosEstudiante() async {
@@ -63,7 +105,10 @@ class _EstadoHomeEstudiante extends State<HomeEstudiante> {
                 .toString()
                 .trim();
             if (programaRaw.isNotEmpty) {
-              _programaEstudiante = programaRaw;
+              _programaEstudiante = _formatearPrograma(programaRaw);
+            }
+            if (datos?['alertasClases'] is bool) {
+              _alertasActivas = datos!['alertasClases'] as bool;
             }
             _cargando = false;
           });
@@ -146,6 +191,20 @@ class _EstadoHomeEstudiante extends State<HomeEstudiante> {
         }
       }
 
+      if (estadoEstudiante.isEmpty || estadoEstudiante == 'ausente') {
+        final DocumentSnapshot justSnap = await sesionDoc.reference
+            .collection('justificaciones')
+            .doc(_documentoEstudiante)
+            .get();
+        if (justSnap.exists) {
+          final Map<String, dynamic> jData =
+              justSnap.data() as Map<String, dynamic>;
+          if ((jData['estado'] ?? '').toString().toLowerCase() == 'aprobada') {
+            estadoEstudiante = 'justificada';
+          }
+        }
+      }
+
       final bool asistio =
           estadoEstudiante == 'presente' ||
           estadoEstudiante == 'retardo' ||
@@ -219,6 +278,8 @@ class _EstadoHomeEstudiante extends State<HomeEstudiante> {
   }
 
   PreferredSizeWidget _construirAppBar() {
+    final String iniciales = _obtenerIniciales(_nombreEstudiante);
+
     return AppBar(
       backgroundColor: _colorFondo,
       elevation: 0,
@@ -257,18 +318,41 @@ class _EstadoHomeEstudiante extends State<HomeEstudiante> {
       ),
       actions: [
         IconButton(
-          icon: const Icon(
-            Icons.notifications_none_outlined,
+          icon: Icon(
+            _alertasActivas
+                ? Icons.notifications_none_outlined
+                : Icons.notifications_off_outlined,
             color: Colors.black87,
           ),
-          onPressed: () {},
+          onPressed: () {
+            ScaffoldMessenger.of(context)
+              ..hideCurrentSnackBar()
+              ..showSnackBar(
+                SnackBar(
+                  content: Text(
+                    _alertasActivas
+                        ? 'Las clases en vivo aparecerán aquí automáticamente.'
+                        : 'Tienes las alertas de clase desactivadas en tu perfil.',
+                  ),
+                  backgroundColor: _colorEstudiante,
+                  duration: const Duration(seconds: 2),
+                ),
+              );
+          },
         ),
-        const Padding(
-          padding: EdgeInsets.only(right: 16, left: 4),
+        Padding(
+          padding: const EdgeInsets.only(right: 16, left: 4),
           child: CircleAvatar(
             radius: 16,
-            backgroundColor: Color(0xFFE5E7EB),
-            child: Icon(Icons.person, size: 18, color: Colors.black54),
+            backgroundColor: const Color(0xFFFDECEE),
+            child: Text(
+              iniciales,
+              style: const TextStyle(
+                fontSize: 12,
+                fontWeight: FontWeight.bold,
+                color: _colorEstudiante,
+              ),
+            ),
           ),
         ),
       ],
@@ -276,6 +360,8 @@ class _EstadoHomeEstudiante extends State<HomeEstudiante> {
   }
 
   Widget _construirTarjetaPerfil() {
+    final String iniciales = _obtenerIniciales(_nombreEstudiante);
+
     return Container(
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
@@ -293,10 +379,17 @@ class _EstadoHomeEstudiante extends State<HomeEstudiante> {
         children: [
           Stack(
             children: [
-              const CircleAvatar(
+              CircleAvatar(
                 radius: 24,
-                backgroundColor: Color(0xFFF4F6F9),
-                child: Icon(Icons.person, color: Colors.black26, size: 28),
+                backgroundColor: const Color(0xFFFDECEE),
+                child: Text(
+                  iniciales,
+                  style: const TextStyle(
+                    fontSize: 16,
+                    fontWeight: FontWeight.bold,
+                    color: _colorEstudiante,
+                  ),
+                ),
               ),
               Positioned(
                 right: 0,
@@ -818,7 +911,6 @@ class _EstadoHomeEstudiante extends State<HomeEstudiante> {
                   ],
                 ),
                 const SizedBox(height: 20),
-
                 Container(
                   padding: const EdgeInsets.symmetric(
                     horizontal: 12,
@@ -880,7 +972,6 @@ class _EstadoHomeEstudiante extends State<HomeEstudiante> {
                   ),
                 ),
                 const SizedBox(height: 16),
-
                 SizedBox(
                   width: double.infinity,
                   height: 54,

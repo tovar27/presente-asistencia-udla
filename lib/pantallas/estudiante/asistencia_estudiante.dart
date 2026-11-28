@@ -20,6 +20,7 @@ class _EstadoAsistenciaEstudiante extends State<AsistenciaEstudiante> {
   static const Color _colorVerdeOscuro = Color(0xFF0F5132);
   static const Color _colorVerdeSuave = Color(0xFFE8F5EE);
   static const Color _colorTarjetaLila = Color(0xFFEEF0F8);
+  static const Color _colorJustificada = Color(0xFF3949AB);
 
   final User? _usuarioActual = FirebaseAuth.instance.currentUser;
 
@@ -29,6 +30,7 @@ class _EstadoAsistenciaEstudiante extends State<AsistenciaEstudiante> {
   );
   final List<FocusNode> _nodosToken = List.generate(6, (_) => FocusNode());
 
+  String _nombreEstudiante = 'Estudiante';
   String _documentoEstudiante = '';
   bool _cargandoPerfil = true;
   bool _validandoToken = false;
@@ -36,7 +38,7 @@ class _EstadoAsistenciaEstudiante extends State<AsistenciaEstudiante> {
   @override
   void initState() {
     super.initState();
-    _cargarDocumentoEstudiante();
+    _cargarPerfilEstudiante();
   }
 
   @override
@@ -50,7 +52,22 @@ class _EstadoAsistenciaEstudiante extends State<AsistenciaEstudiante> {
     super.dispose();
   }
 
-  Future<void> _cargarDocumentoEstudiante() async {
+  String _obtenerIniciales(String nombre) {
+    final List<String> partes = nombre
+        .trim()
+        .split(RegExp(r'\s+'))
+        .where((p) => p.isNotEmpty)
+        .toList();
+    if (partes.isEmpty) return 'ES';
+    if (partes.length == 1) {
+      return partes[0]
+          .substring(0, partes[0].length >= 2 ? 2 : 1)
+          .toUpperCase();
+    }
+    return '${partes[0][0]}${partes[1][0]}'.toUpperCase();
+  }
+
+  Future<void> _cargarPerfilEstudiante() async {
     if (_usuarioActual == null) {
       setState(() => _cargandoPerfil = false);
       return;
@@ -65,6 +82,9 @@ class _EstadoAsistenciaEstudiante extends State<AsistenciaEstudiante> {
       if (doc.exists && mounted) {
         final Map<String, dynamic>? datos = doc.data() as Map<String, dynamic>?;
         setState(() {
+          _nombreEstudiante = (datos?['nombre'] ?? 'Estudiante')
+              .toString()
+              .trim();
           _documentoEstudiante = (datos?['documento'] ?? '').toString().trim();
           _cargandoPerfil = false;
         });
@@ -202,6 +222,10 @@ class _EstadoAsistenciaEstudiante extends State<AsistenciaEstudiante> {
                     );
                   }
 
+                  if (snapshot.hasError) {
+                    return _construirContenidoSinCurso();
+                  }
+
                   final List<QueryDocumentSnapshot> inscripciones =
                       snapshot.data?.docs ?? [];
 
@@ -209,7 +233,6 @@ class _EstadoAsistenciaEstudiante extends State<AsistenciaEstudiante> {
                     return _construirContenidoSinCurso();
                   }
 
-                  // Extraer referencias únicas de todos los cursos inscritos
                   final List<DocumentReference> cursosRefs = [];
                   final Set<String> idsVistos = {};
                   for (final doc in inscripciones) {
@@ -234,8 +257,6 @@ class _EstadoAsistenciaEstudiante extends State<AsistenciaEstudiante> {
     );
   }
 
-  /// Recorre todos los cursos matriculados del estudiante para detectar cuál
-  /// tiene una sesión 'activa' o 'abierta' en curso sin requerir índices extra.
   Widget _resolverCursoActivoRecursivo({
     required List<DocumentReference> cursosRefs,
     required int indice,
@@ -274,6 +295,8 @@ class _EstadoAsistenciaEstudiante extends State<AsistenciaEstudiante> {
   }
 
   PreferredSizeWidget _construirAppBar() {
+    final String iniciales = _obtenerIniciales(_nombreEstudiante);
+
     return AppBar(
       backgroundColor: _colorFondo,
       elevation: 0,
@@ -316,14 +339,33 @@ class _EstadoAsistenciaEstudiante extends State<AsistenciaEstudiante> {
             Icons.notifications_none_outlined,
             color: Colors.black87,
           ),
-          onPressed: () {},
+          onPressed: () {
+            ScaffoldMessenger.of(context)
+              ..hideCurrentSnackBar()
+              ..showSnackBar(
+                const SnackBar(
+                  content: Text(
+                    'Ingresa el código de 6 dígitos cuando tu docente active la sesión.',
+                  ),
+                  backgroundColor: _colorEstudiante,
+                  duration: Duration(seconds: 2),
+                ),
+              );
+          },
         ),
-        const Padding(
-          padding: EdgeInsets.only(right: 16, left: 4),
+        Padding(
+          padding: const EdgeInsets.only(right: 16, left: 4),
           child: CircleAvatar(
             radius: 16,
-            backgroundColor: Color(0xFFE5E7EB),
-            child: Icon(Icons.person, size: 18, color: Colors.black54),
+            backgroundColor: const Color(0xFFFDECEE),
+            child: Text(
+              iniciales,
+              style: const TextStyle(
+                fontSize: 12,
+                fontWeight: FontWeight.bold,
+                color: _colorEstudiante,
+              ),
+            ),
           ),
         ),
       ],
@@ -416,7 +458,6 @@ class _EstadoAsistenciaEstudiante extends State<AsistenciaEstudiante> {
           );
         }
 
-        // Escucha en tiempo real si el estudiante ya marcó asistencia (por QR o Token)
         return StreamBuilder<DocumentSnapshot>(
           stream: refCurso
               .collection('sesiones')
@@ -542,7 +583,6 @@ class _EstadoAsistenciaEstudiante extends State<AsistenciaEstudiante> {
             ],
           ),
           const SizedBox(height: 12),
-
           Text(
             nombreAsignatura,
             style: const TextStyle(
@@ -553,7 +593,6 @@ class _EstadoAsistenciaEstudiante extends State<AsistenciaEstudiante> {
             ),
           ),
           const SizedBox(height: 6),
-
           FutureBuilder<DocumentSnapshot>(
             future: docenteUid.isNotEmpty
                 ? FirebaseFirestore.instance
@@ -605,7 +644,6 @@ class _EstadoAsistenciaEstudiante extends State<AsistenciaEstudiante> {
             },
           ),
           const SizedBox(height: 14),
-
           Container(
             padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
             decoration: BoxDecoration(
@@ -645,7 +683,6 @@ class _EstadoAsistenciaEstudiante extends State<AsistenciaEstudiante> {
             ),
           ),
           const SizedBox(height: 12),
-
           Container(
             padding: const EdgeInsets.all(14),
             decoration: BoxDecoration(
@@ -700,7 +737,6 @@ class _EstadoAsistenciaEstudiante extends State<AsistenciaEstudiante> {
                   ],
                 ),
                 const SizedBox(height: 14),
-
                 Row(
                   children: List.generate(6, (index) {
                     return Expanded(
@@ -771,7 +807,6 @@ class _EstadoAsistenciaEstudiante extends State<AsistenciaEstudiante> {
                   }),
                 ),
                 const SizedBox(height: 14),
-
                 SizedBox(
                   width: double.infinity,
                   height: 48,
@@ -1055,7 +1090,7 @@ class _EstadoAsistenciaEstudiante extends State<AsistenciaEstudiante> {
             _construirEstadoVacioSesiones()
           else
             StreamBuilder<QuerySnapshot>(
-              stream: refCurso.collection('sesiones').limit(3).snapshots(),
+              stream: refCurso.collection('sesiones').snapshots(),
               builder: (context, snapshot) {
                 if (snapshot.connectionState == ConnectionState.waiting) {
                   return const Padding(
@@ -1066,12 +1101,16 @@ class _EstadoAsistenciaEstudiante extends State<AsistenciaEstudiante> {
                   );
                 }
 
-                final List<QueryDocumentSnapshot> docs =
-                    snapshot.data?.docs ?? [];
+                final List<QueryDocumentSnapshot> todas = List.of(
+                  snapshot.data?.docs ?? [],
+                );
 
-                if (docs.isEmpty) {
+                if (todas.isEmpty) {
                   return _construirEstadoVacioSesiones();
                 }
+
+                todas.sort((a, b) => b.id.compareTo(a.id));
+                final List<QueryDocumentSnapshot> docs = todas.take(3).toList();
 
                 return ListView.separated(
                   shrinkWrap: true,
@@ -1084,7 +1123,8 @@ class _EstadoAsistenciaEstudiante extends State<AsistenciaEstudiante> {
                         doc.data() as Map<String, dynamic>;
                     final String fechaSesion = doc.id;
                     final String estadoSesion = (data['estado'] ?? 'finalizada')
-                        .toString();
+                        .toString()
+                        .toLowerCase();
 
                     String horaTexto = 'Sesión programada';
                     if (data['horaInicioRegistro'] is Timestamp) {
@@ -1104,6 +1144,30 @@ class _EstadoAsistenciaEstudiante extends State<AsistenciaEstudiante> {
                                 .get()
                           : null,
                       builder: (context, asistSnap) {
+                        String est = '';
+                        if (asistSnap.hasData &&
+                            asistSnap.data != null &&
+                            asistSnap.data!.exists) {
+                          final Map<String, dynamic>? aData =
+                              asistSnap.data!.data() as Map<String, dynamic>?;
+                          est = (aData?['estado'] ?? 'presente')
+                              .toString()
+                              .toLowerCase();
+                        } else if (data['registrosAsistencia'] is Map &&
+                            _documentoEstudiante.isNotEmpty) {
+                          final Map<dynamic, dynamic> manualMap =
+                              data['registrosAsistencia']
+                                  as Map<dynamic, dynamic>;
+                          if (manualMap.containsKey(_documentoEstudiante)) {
+                            final dynamic val = manualMap[_documentoEstudiante];
+                            est =
+                                (val is Map
+                                        ? (val['estado'] ?? '')
+                                        : val.toString())
+                                    .toLowerCase();
+                          }
+                        }
+
                         String etiqueta = esActiva ? 'En curso' : 'Sin marcar';
                         Color colorPunto = esActiva
                             ? _colorVerdeOscuro
@@ -1112,22 +1176,18 @@ class _EstadoAsistenciaEstudiante extends State<AsistenciaEstudiante> {
                             ? const Color(0xFFD1E7DD)
                             : const Color(0xFFFDECEE);
 
-                        if (asistSnap.hasData &&
-                            asistSnap.data != null &&
-                            asistSnap.data!.exists) {
-                          final Map<String, dynamic>? aData =
-                              asistSnap.data!.data() as Map<String, dynamic>?;
-                          final String est = (aData?['estado'] ?? 'presente')
-                              .toString();
-                          if (est == 'presente') {
-                            etiqueta = 'A tiempo';
-                            colorPunto = _colorVerdeOscuro;
-                            colorBadgeFondo = const Color(0xFFD1E7DD);
-                          } else {
-                            etiqueta = 'Retardo';
-                            colorPunto = const Color(0xFFB45309);
-                            colorBadgeFondo = const Color(0xFFFEF3C7);
-                          }
+                        if (est == 'presente' || est == 'asistio') {
+                          etiqueta = 'A tiempo';
+                          colorPunto = _colorVerdeOscuro;
+                          colorBadgeFondo = const Color(0xFFD1E7DD);
+                        } else if (est == 'retardo' || est == 'tardanza') {
+                          etiqueta = 'Retardo';
+                          colorPunto = const Color(0xFFB45309);
+                          colorBadgeFondo = const Color(0xFFFEF3C7);
+                        } else if (est == 'justificada' || est == 'excusa') {
+                          etiqueta = 'Justificada';
+                          colorPunto = _colorJustificada;
+                          colorBadgeFondo = const Color(0xFFE8EAF6);
                         }
 
                         return Container(

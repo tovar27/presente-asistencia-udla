@@ -19,6 +19,21 @@ class _EstadoPerfilEstudiante extends State<PerfilEstudiante> {
 
   final User? _usuarioActual = FirebaseAuth.instance.currentUser;
 
+  String _obtenerIniciales(String nombre) {
+    final List<String> partes = nombre
+        .trim()
+        .split(RegExp(r'\s+'))
+        .where((p) => p.isNotEmpty)
+        .toList();
+    if (partes.isEmpty) return 'ES';
+    if (partes.length == 1) {
+      return partes[0]
+          .substring(0, partes[0].length >= 2 ? 2 : 1)
+          .toUpperCase();
+    }
+    return '${partes[0][0]}${partes[1][0]}'.toUpperCase();
+  }
+
   void _copiarCodigo(String codigo) {
     if (codigo.isEmpty || codigo == 'Sin asignar') return;
     Clipboard.setData(ClipboardData(text: codigo));
@@ -32,50 +47,83 @@ class _EstadoPerfilEstudiante extends State<PerfilEstudiante> {
   }
 
   void _mostrarDialogoEditarTelefono(String telefonoActual) {
+    final String soloDigitosInicial = telefonoActual == 'Sin registrar'
+        ? ''
+        : telefonoActual
+              .replaceAll(RegExp(r'^co\s*\+57\s*', caseSensitive: false), '')
+              .replaceAll(RegExp(r'^\+57\s*'), '')
+              .replaceAll(RegExp(r'\D'), '');
+
     final TextEditingController controlador = TextEditingController(
-      text: telefonoActual == 'Sin registrar' ? '' : telefonoActual,
+      text: soloDigitosInicial,
     );
+    String? errorTexto;
 
     showDialog(
       context: context,
-      builder: (dialogContext) => AlertDialog(
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-        title: const Text(
-          'Actualizar teléfono móvil',
-          style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
-        ),
-        content: TextField(
-          controller: controlador,
-          keyboardType: TextInputType.phone,
-          decoration: InputDecoration(
-            labelText: 'Número de celular',
-            prefixIcon: const Icon(
-              Icons.phone_outlined,
-              color: _colorEstudiante,
-            ),
-            border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+      builder: (dialogContext) => StatefulBuilder(
+        builder: (context, setDialogState) => AlertDialog(
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(20),
           ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(dialogContext),
-            child: const Text(
-              'Cancelar',
-              style: TextStyle(color: Colors.black54),
+          title: const Text(
+            'Actualizar teléfono móvil',
+            style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+          ),
+          content: TextField(
+            controller: controlador,
+            keyboardType: TextInputType.phone,
+            maxLength: 10,
+            inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+            onChanged: (_) {
+              if (errorTexto != null) {
+                setDialogState(() => errorTexto = null);
+              }
+            },
+            decoration: InputDecoration(
+              labelText: 'Número de celular',
+              hintText: '3001234567',
+              prefixText: 'co +57 ',
+              prefixStyle: const TextStyle(
+                fontWeight: FontWeight.bold,
+                color: Colors.black87,
+              ),
+              prefixIcon: const Icon(
+                Icons.phone_outlined,
+                color: _colorEstudiante,
+              ),
+              errorText: errorTexto,
+              border: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(12),
+              ),
             ),
           ),
-          ElevatedButton(
-            onPressed: () async {
-              final String nuevo = controlador.text.trim();
-              if (nuevo.isNotEmpty && _usuarioActual != null) {
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dialogContext),
+              child: const Text(
+                'Cancelar',
+                style: TextStyle(color: Colors.black54),
+              ),
+            ),
+            ElevatedButton(
+              onPressed: () async {
+                final String digitos = controlador.text.trim();
+                if (digitos.length != 10) {
+                  setDialogState(() {
+                    errorTexto = 'Ingresa un número válido de 10 dígitos.';
+                  });
+                  return;
+                }
+                if (_usuarioActual == null) return;
                 Navigator.pop(dialogContext);
                 try {
                   await FirebaseFirestore.instance
                       .collection('usuarios')
                       .doc(_usuarioActual.uid)
-                      .update({'telefono': nuevo});
+                      .update({'telefono': 'co +57 $digitos'});
                   if (!mounted) return;
-                  ScaffoldMessenger.of(context).showSnackBar(
+                  ScaffoldMessenger.of(this.context).showSnackBar(
                     const SnackBar(
                       content: Text('Teléfono actualizado correctamente'),
                       backgroundColor: Color(0xFF198754),
@@ -84,24 +132,27 @@ class _EstadoPerfilEstudiante extends State<PerfilEstudiante> {
                   );
                 } catch (e) {
                   if (!mounted) return;
-                  ScaffoldMessenger.of(context).showSnackBar(
+                  ScaffoldMessenger.of(this.context).showSnackBar(
                     SnackBar(
                       content: Text('Error al actualizar teléfono: $e'),
                       backgroundColor: _colorEstudiante,
                     ),
                   );
                 }
-              }
-            },
-            style: ElevatedButton.styleFrom(
-              backgroundColor: _colorEstudiante,
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(10),
+              },
+              style: ElevatedButton.styleFrom(
+                backgroundColor: _colorEstudiante,
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(10),
+                ),
+              ),
+              child: const Text(
+                'Guardar',
+                style: TextStyle(color: Colors.white),
               ),
             ),
-            child: const Text('Guardar', style: TextStyle(color: Colors.white)),
-          ),
-        ],
+          ],
+        ),
       ),
     );
   }
@@ -258,6 +309,21 @@ class _EstadoPerfilEstudiante extends State<PerfilEstudiante> {
           }
         }
 
+        if (estadoEstudiante.isEmpty || estadoEstudiante == 'ausente') {
+          final DocumentSnapshot justSnap = await sesionDoc.reference
+              .collection('justificaciones')
+              .doc(documento)
+              .get();
+          if (justSnap.exists) {
+            final Map<String, dynamic> jData =
+                justSnap.data() as Map<String, dynamic>;
+            if ((jData['estado'] ?? '').toString().toLowerCase() ==
+                'aprobada') {
+              estadoEstudiante = 'justificada';
+            }
+          }
+        }
+
         if (estadoEstudiante == 'presente' || estadoEstudiante == 'asistio') {
           presentes++;
         } else if (estadoEstudiante == 'retardo' ||
@@ -295,145 +361,155 @@ class _EstadoPerfilEstudiante extends State<PerfilEstudiante> {
       );
     }
 
-    return Scaffold(
-      backgroundColor: _colorFondo,
-      appBar: _construirAppBar(),
-      body: SafeArea(
-        child: StreamBuilder<DocumentSnapshot>(
-          stream: FirebaseFirestore.instance
-              .collection('usuarios')
-              .doc(_usuarioActual.uid)
-              .snapshots(),
-          builder: (context, snapshot) {
-            if (snapshot.connectionState == ConnectionState.waiting) {
-              return const Center(
-                child: CircularProgressIndicator(color: _colorEstudiante),
-              );
-            }
+    return StreamBuilder<DocumentSnapshot>(
+      stream: FirebaseFirestore.instance
+          .collection('usuarios')
+          .doc(_usuarioActual.uid)
+          .snapshots(),
+      builder: (context, snapshot) {
+        final Map<String, dynamic> datos =
+            (snapshot.hasData && snapshot.data!.exists)
+            ? (snapshot.data!.data() as Map<String, dynamic>)
+            : {};
 
-            final Map<String, dynamic> datos =
-                (snapshot.hasData && snapshot.data!.exists)
-                ? (snapshot.data!.data() as Map<String, dynamic>)
-                : {};
-
-            final String nombre = (datos['nombre'] ?? 'Estudiante')
+        final String nombre = (datos['nombre'] ?? 'Estudiante')
+            .toString()
+            .trim();
+        final String correo =
+            (datos['correo'] ?? _usuarioActual.email ?? 'Sin correo')
                 .toString()
                 .trim();
-            final String correo =
-                (datos['correo'] ?? _usuarioActual.email ?? 'Sin correo')
-                    .toString()
-                    .trim();
-            final String tipoDocumento = (datos['tipo_documento'] ?? 'C.C.')
+        final String tipoDocumento = (datos['tipo_documento'] ?? 'C.C.')
+            .toString()
+            .trim();
+        final String documento = (datos['documento'] ?? '').toString().trim();
+        final String telefono =
+            (datos['telefono'] ?? '').toString().trim().isNotEmpty
+            ? datos['telefono'].toString().trim()
+            : 'Sin registrar';
+        final String codigoDirecto =
+            (datos['codigo'] ?? datos['codigoEstudiantil'] ?? '')
                 .toString()
                 .trim();
-            final String documento = (datos['documento'] ?? '')
-                .toString()
-                .trim();
-            final String telefono =
-                (datos['telefono'] ?? '').toString().trim().isNotEmpty
-                ? datos['telefono'].toString().trim()
-                : 'Sin registrar';
-            final String codigoDirecto =
-                (datos['codigo'] ?? datos['codigoEstudiantil'] ?? '')
-                    .toString()
-                    .trim();
-            final String programaDirecto = (datos['programa'] ?? '')
-                .toString()
-                .trim();
-            final bool alertasActivas = datos['alertasClases'] is bool
-                ? datos['alertasClases'] as bool
-                : true;
+        final String programaDirecto = (datos['programa'] ?? '')
+            .toString()
+            .trim();
+        final bool alertasActivas = datos['alertasClases'] is bool
+            ? datos['alertasClases'] as bool
+            : true;
 
-            return FutureBuilder<QuerySnapshot>(
-              future:
-                  (codigoDirecto.isEmpty || programaDirecto.isEmpty) &&
-                      documento.isNotEmpty
-                  ? FirebaseFirestore.instance
-                        .collectionGroup('estudiantes')
-                        .where('documento', isEqualTo: documento)
-                        .limit(1)
-                        .get()
-                  : null,
-              builder: (context, estSnap) {
-                Map<String, dynamic> datosInscripcion = {};
-                if (estSnap.hasData &&
-                    estSnap.data != null &&
-                    estSnap.data!.docs.isNotEmpty) {
-                  datosInscripcion =
-                      estSnap.data!.docs.first.data() as Map<String, dynamic>;
-                }
+        return Scaffold(
+          backgroundColor: _colorFondo,
+          appBar: _construirAppBar(
+            nombre: nombre,
+            alertasActivas: alertasActivas,
+          ),
+          body: SafeArea(
+            child: snapshot.connectionState == ConnectionState.waiting
+                ? const Center(
+                    child: CircularProgressIndicator(color: _colorEstudiante),
+                  )
+                : FutureBuilder<QuerySnapshot>(
+                    future:
+                        (codigoDirecto.isEmpty || programaDirecto.isEmpty) &&
+                            documento.isNotEmpty
+                        ? FirebaseFirestore.instance
+                              .collectionGroup('estudiantes')
+                              .where('documento', isEqualTo: documento)
+                              .limit(1)
+                              .get()
+                        : null,
+                    builder: (context, estSnap) {
+                      Map<String, dynamic> datosInscripcion = {};
+                      if (estSnap.hasData &&
+                          estSnap.data != null &&
+                          estSnap.data!.docs.isNotEmpty) {
+                        datosInscripcion =
+                            estSnap.data!.docs.first.data()
+                                as Map<String, dynamic>;
+                      }
 
-                final String codigoFinal = codigoDirecto.isNotEmpty
-                    ? codigoDirecto
-                    : (datosInscripcion['codigo'] ?? 'Sin asignar')
-                          .toString()
-                          .trim();
+                      final String codigoFinal = codigoDirecto.isNotEmpty
+                          ? codigoDirecto
+                          : (datosInscripcion['codigo'] ?? 'Sin asignar')
+                                .toString()
+                                .trim();
 
-                final String programaRaw = programaDirecto.isNotEmpty
-                    ? programaDirecto
-                    : (datosInscripcion['programa'] ?? 'Ingeniería de Sistemas')
-                          .toString()
-                          .trim();
-                final String programaFinal = _formatearPrograma(programaRaw);
+                      final String programaRaw = programaDirecto.isNotEmpty
+                          ? programaDirecto
+                          : (datosInscripcion['programa'] ??
+                                    'Ingeniería de Sistemas')
+                                .toString()
+                                .trim();
+                      final String programaFinal = _formatearPrograma(
+                        programaRaw,
+                      );
 
-                return SingleChildScrollView(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 16,
-                    vertical: 12,
-                  ),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      _construirTarjetaCabeceraRoja(
-                        nombre: nombre,
-                        programa: programaFinal,
-                        correo: correo,
-                      ),
-                      const SizedBox(height: 16),
-                      _construirFilaMetricasDinamica(documento: documento),
-                      const SizedBox(height: 16),
-                      _construirTarjetaDatosInstitucionales(
-                        codigoEstudiantil: codigoFinal,
-                        tipoDocumento: tipoDocumento,
-                        documento: documento.isNotEmpty
-                            ? documento
-                            : 'Sin documento',
-                        correo: correo,
-                        programa: programaFinal,
-                      ),
-                      const SizedBox(height: 16),
-                      _construirTarjetaDatosContacto(telefono: telefono),
-                      const SizedBox(height: 16),
-                      _construirTarjetaPreferencias(
-                        alertasActivas: alertasActivas,
-                      ),
-                      const SizedBox(height: 20),
-                      _construirBotonCerrarSesion(),
-                      const SizedBox(height: 16),
-                      const Center(
-                        child: Text(
-                          'Presente v1.0.0 • Universidad de la Amazonia • Florencia, Caquetá',
-                          textAlign: TextAlign.center,
-                          style: TextStyle(
-                            fontSize: 10,
-                            color: Colors.black45,
-                            fontWeight: FontWeight.w500,
-                          ),
+                      return SingleChildScrollView(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 16,
+                          vertical: 12,
                         ),
-                      ),
-                      const SizedBox(height: 20),
-                    ],
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            _construirTarjetaCabeceraRoja(
+                              nombre: nombre,
+                              programa: programaFinal,
+                              correo: correo,
+                            ),
+                            const SizedBox(height: 16),
+                            _construirFilaMetricasDinamica(
+                              documento: documento,
+                            ),
+                            const SizedBox(height: 16),
+                            _construirTarjetaDatosInstitucionales(
+                              codigoEstudiantil: codigoFinal,
+                              tipoDocumento: tipoDocumento,
+                              documento: documento.isNotEmpty
+                                  ? documento
+                                  : 'Sin documento',
+                              correo: correo,
+                              programa: programaFinal,
+                            ),
+                            const SizedBox(height: 16),
+                            _construirTarjetaDatosContacto(telefono: telefono),
+                            const SizedBox(height: 16),
+                            _construirTarjetaPreferencias(
+                              alertasActivas: alertasActivas,
+                            ),
+                            const SizedBox(height: 20),
+                            _construirBotonCerrarSesion(),
+                            const SizedBox(height: 16),
+                            const Center(
+                              child: Text(
+                                'Presente v1.0.0 • Universidad de la Amazonia • Florencia, Caquetá',
+                                textAlign: TextAlign.center,
+                                style: TextStyle(
+                                  fontSize: 10,
+                                  color: Colors.black45,
+                                  fontWeight: FontWeight.w500,
+                                ),
+                              ),
+                            ),
+                            const SizedBox(height: 20),
+                          ],
+                        ),
+                      );
+                    },
                   ),
-                );
-              },
-            );
-          },
-        ),
-      ),
+          ),
+        );
+      },
     );
   }
 
-  PreferredSizeWidget _construirAppBar() {
+  PreferredSizeWidget _construirAppBar({
+    required String nombre,
+    required bool alertasActivas,
+  }) {
+    final String iniciales = _obtenerIniciales(nombre);
+
     return AppBar(
       backgroundColor: _colorFondo,
       elevation: 0,
@@ -509,21 +585,40 @@ class _EstadoPerfilEstudiante extends State<PerfilEstudiante> {
       ),
       actions: [
         IconButton(
-          icon: const Icon(
-            Icons.notifications_none_outlined,
+          icon: Icon(
+            alertasActivas
+                ? Icons.notifications_active_outlined
+                : Icons.notifications_off_outlined,
             color: Colors.black87,
           ),
-          onPressed: () {},
+          onPressed: () {
+            ScaffoldMessenger.of(context)
+              ..hideCurrentSnackBar()
+              ..showSnackBar(
+                SnackBar(
+                  content: Text(
+                    alertasActivas
+                        ? 'Alertas de clases activadas (10 min antes)'
+                        : 'Alertas de clases desactivadas',
+                  ),
+                  backgroundColor: _colorEstudiante,
+                  duration: const Duration(seconds: 2),
+                ),
+              );
+          },
         ),
-        const Padding(
-          padding: EdgeInsets.only(right: 16, left: 4),
+        Padding(
+          padding: const EdgeInsets.only(right: 16, left: 4),
           child: CircleAvatar(
             radius: 16,
-            backgroundColor: Color(0xFFFDECEE),
-            child: Icon(
-              Icons.hourglass_bottom_rounded,
-              size: 17,
-              color: _colorEstudiante,
+            backgroundColor: const Color(0xFFFDECEE),
+            child: Text(
+              iniciales,
+              style: const TextStyle(
+                fontSize: 12,
+                fontWeight: FontWeight.bold,
+                color: _colorEstudiante,
+              ),
             ),
           ),
         ),
@@ -536,6 +631,8 @@ class _EstadoPerfilEstudiante extends State<PerfilEstudiante> {
     required String programa,
     required String correo,
   }) {
+    final String iniciales = _obtenerIniciales(nombre);
+
     return Container(
       width: double.infinity,
       padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 22),
@@ -556,57 +653,27 @@ class _EstadoPerfilEstudiante extends State<PerfilEstudiante> {
       ),
       child: Column(
         children: [
-          Stack(
-            children: [
-              Container(
-                padding: const EdgeInsets.all(3),
-                decoration: BoxDecoration(
-                  shape: BoxShape.circle,
-                  border: Border.all(
-                    color: Colors.white.withValues(alpha: 0.35),
-                    width: 2.5,
-                  ),
-                ),
-                child: const CircleAvatar(
-                  radius: 40,
-                  backgroundColor: Color(0xFFFDECEE),
-                  child: Icon(Icons.person, size: 46, color: _colorEstudiante),
+          Container(
+            padding: const EdgeInsets.all(3),
+            decoration: BoxDecoration(
+              shape: BoxShape.circle,
+              border: Border.all(
+                color: Colors.white.withValues(alpha: 0.35),
+                width: 2.5,
+              ),
+            ),
+            child: CircleAvatar(
+              radius: 40,
+              backgroundColor: const Color(0xFFFDECEE),
+              child: Text(
+                iniciales,
+                style: const TextStyle(
+                  fontSize: 28,
+                  fontWeight: FontWeight.bold,
+                  color: _colorEstudiante,
                 ),
               ),
-              Positioned(
-                right: 0,
-                bottom: 0,
-                child: GestureDetector(
-                  onTap: () {
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      const SnackBar(
-                        content: Text('Actualizar foto de perfil'),
-                        duration: Duration(seconds: 1),
-                      ),
-                    );
-                  },
-                  child: Container(
-                    padding: const EdgeInsets.all(6),
-                    decoration: BoxDecoration(
-                      color: Colors.white,
-                      shape: BoxShape.circle,
-                      boxShadow: [
-                        BoxShadow(
-                          color: Colors.black.withValues(alpha: 0.15),
-                          blurRadius: 4,
-                          offset: const Offset(0, 2),
-                        ),
-                      ],
-                    ),
-                    child: const Icon(
-                      Icons.camera_alt_outlined,
-                      size: 15,
-                      color: _colorEstudiante,
-                    ),
-                  ),
-                ),
-              ),
-            ],
+            ),
           ),
           const SizedBox(height: 14),
           Text(

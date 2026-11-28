@@ -50,6 +50,21 @@ class _EstadoHistorialEstudiante extends State<HistorialEstudiante> {
     _cargarDocumentoEstudiante();
   }
 
+  String _obtenerIniciales(String nombre) {
+    final List<String> partes = nombre
+        .trim()
+        .split(RegExp(r'\s+'))
+        .where((p) => p.isNotEmpty)
+        .toList();
+    if (partes.isEmpty) return 'ES';
+    if (partes.length == 1) {
+      return partes[0]
+          .substring(0, partes[0].length >= 2 ? 2 : 1)
+          .toUpperCase();
+    }
+    return '${partes[0][0]}${partes[1][0]}'.toUpperCase();
+  }
+
   Future<void> _cargarDocumentoEstudiante() async {
     if (_usuarioActual == null) {
       setState(() => _cargandoPerfil = false);
@@ -144,7 +159,7 @@ class _EstadoHistorialEstudiante extends State<HistorialEstudiante> {
         String estadoNormalizado = esActiva ? 'en_curso' : 'ausente';
         String metodoTexto = '';
         DateTime? horaMarcacion;
-        bool tieneJustificacionPendiente = false;
+        String estadoJustificacion = '';
 
         if (_documentoEstudiante.isNotEmpty) {
           final DocumentSnapshot asistSnap = await doc.reference
@@ -218,8 +233,9 @@ class _EstadoHistorialEstudiante extends State<HistorialEstudiante> {
                   .toLowerCase();
               if (estJust == 'aprobada') {
                 estadoNormalizado = 'justificada';
+                estadoJustificacion = 'aprobada';
               } else {
-                tieneJustificacionPendiente = true;
+                estadoJustificacion = estJust;
               }
             }
           }
@@ -231,7 +247,7 @@ class _EstadoHistorialEstudiante extends State<HistorialEstudiante> {
           estado: estadoNormalizado,
           metodo: metodoTexto,
           horaMarcacion: horaMarcacion,
-          tieneJustificacionPendiente: tieneJustificacionPendiente,
+          estadoJustificacion: estadoJustificacion,
         );
       }),
     );
@@ -344,8 +360,9 @@ class _EstadoHistorialEstudiante extends State<HistorialEstudiante> {
                               'fechaSolicitud': FieldValue.serverTimestamp(),
                             }, SetOptions(merge: true));
 
-                        if (!mounted) return;
+                        if (!dialogContext.mounted) return;
                         Navigator.pop(dialogContext);
+                        if (!mounted) return;
                         setState(() {});
                         ScaffoldMessenger.of(this.context).showSnackBar(
                           const SnackBar(
@@ -463,6 +480,8 @@ class _EstadoHistorialEstudiante extends State<HistorialEstudiante> {
   }
 
   PreferredSizeWidget _construirAppBar(bool puedeVolver) {
+    final String iniciales = _obtenerIniciales(_nombreEstudiante);
+
     return AppBar(
       backgroundColor: _colorFondo,
       elevation: 0,
@@ -524,14 +543,33 @@ class _EstadoHistorialEstudiante extends State<HistorialEstudiante> {
       actions: [
         IconButton(
           icon: const Icon(Icons.info_outline, color: Colors.black87, size: 22),
-          onPressed: () {},
+          onPressed: () {
+            ScaffoldMessenger.of(context)
+              ..hideCurrentSnackBar()
+              ..showSnackBar(
+                const SnackBar(
+                  content: Text(
+                    'Puedes alternar entre la vista de lista y el calendario mensual.',
+                  ),
+                  backgroundColor: _colorEstudiante,
+                  duration: Duration(seconds: 2),
+                ),
+              );
+          },
         ),
-        const Padding(
-          padding: EdgeInsets.only(right: 16, left: 4),
+        Padding(
+          padding: const EdgeInsets.only(right: 16, left: 4),
           child: CircleAvatar(
             radius: 16,
-            backgroundColor: Color(0xFFE5E7EB),
-            child: Icon(Icons.person, size: 18, color: Colors.black54),
+            backgroundColor: const Color(0xFFFDECEE),
+            child: Text(
+              iniciales,
+              style: const TextStyle(
+                fontSize: 12,
+                fontWeight: FontWeight.bold,
+                color: _colorEstudiante,
+              ),
+            ),
           ),
         ),
       ],
@@ -1393,6 +1431,10 @@ class _EstadoHistorialEstudiante extends State<HistorialEstudiante> {
                 subtitulo = '$horaBase • Sesión abierta';
               }
 
+              final bool tienePendiente =
+                  item.estadoJustificacion == 'pendiente';
+              final bool fueRechazada = item.estadoJustificacion == 'rechazada';
+
               return Container(
                 decoration: BoxDecoration(
                   color: Colors.white,
@@ -1501,24 +1543,25 @@ class _EstadoHistorialEstudiante extends State<HistorialEstudiante> {
                                   Row(
                                     children: [
                                       Icon(
-                                        item.tieneJustificacionPendiente
+                                        tienePendiente
                                             ? Icons.hourglass_top_rounded
                                             : Icons.error_outline,
                                         size: 13,
-                                        color: item.tieneJustificacionPendiente
+                                        color: tienePendiente
                                             ? _colorJustificada
                                             : _colorEstudiante,
                                       ),
                                       const SizedBox(width: 5),
                                       Expanded(
                                         child: Text(
-                                          item.tieneJustificacionPendiente
+                                          tienePendiente
                                               ? 'Justificación enviada • En revisión del docente'
-                                              : 'Inasistencia sin justificar • Pendiente de validar',
+                                              : (fueRechazada
+                                                    ? 'Justificación rechazada por el docente • Puedes reenviar'
+                                                    : 'Inasistencia sin justificar • Pendiente de validar'),
                                           style: TextStyle(
                                             fontSize: 10.5,
-                                            color:
-                                                item.tieneJustificacionPendiente
+                                            color: tienePendiente
                                                 ? _colorJustificada
                                                 : _colorEstudiante,
                                             fontWeight: FontWeight.w500,
@@ -1528,7 +1571,7 @@ class _EstadoHistorialEstudiante extends State<HistorialEstudiante> {
                                       ),
                                     ],
                                   ),
-                                  if (!item.tieneJustificacionPendiente) ...[
+                                  if (!tienePendiente) ...[
                                     const SizedBox(height: 10),
                                     SizedBox(
                                       width: double.infinity,
@@ -1554,9 +1597,11 @@ class _EstadoHistorialEstudiante extends State<HistorialEstudiante> {
                                           size: 16,
                                           color: Colors.white,
                                         ),
-                                        label: const Text(
-                                          'Solicitar Justificación',
-                                          style: TextStyle(
+                                        label: Text(
+                                          fueRechazada
+                                              ? 'Volver a Solicitar Justificación'
+                                              : 'Solicitar Justificación',
+                                          style: const TextStyle(
                                             fontSize: 12,
                                             fontWeight: FontWeight.bold,
                                             color: Colors.white,
@@ -1656,7 +1701,7 @@ class _DetalleSesionHistorial {
   final String estado;
   final String metodo;
   final DateTime? horaMarcacion;
-  final bool tieneJustificacionPendiente;
+  final String estadoJustificacion;
 
   const _DetalleSesionHistorial({
     required this.sesionId,
@@ -1664,7 +1709,7 @@ class _DetalleSesionHistorial {
     required this.estado,
     required this.metodo,
     required this.horaMarcacion,
-    required this.tieneJustificacionPendiente,
+    required this.estadoJustificacion,
   });
 }
 

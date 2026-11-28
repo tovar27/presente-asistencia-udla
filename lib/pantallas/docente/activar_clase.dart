@@ -75,6 +75,8 @@ class _ActivarClaseState extends State<ActivarClase> {
           .doc(widget.cursoId)
           .get();
 
+      if (!mounted) return;
+
       String salon = 'Salón N/A';
       String bloque = 'Bloque N/A';
       if (cursoDoc.exists) {
@@ -95,6 +97,7 @@ class _ActivarClaseState extends State<ActivarClase> {
             .collection('usuarios')
             .doc(usuarioActivo.uid)
             .get();
+        if (!mounted) return;
         if (userDoc.exists) {
           var userData = userDoc.data() as Map<String, dynamic>;
           String nombreReal =
@@ -111,11 +114,12 @@ class _ActivarClaseState extends State<ActivarClase> {
       }
 
       // 3. Unir todo para mostrarlo en el encabezado
+      if (!mounted) return;
       setState(() {
         _detallesSalonProfesor = "$bloque • $salon • $nombreDocente";
       });
     } catch (e) {
-      print("Error al cargar datos del curso y profesor: $e");
+      debugPrint("Error al cargar datos del curso y profesor: $e");
     }
   }
 
@@ -309,7 +313,7 @@ class _ActivarClaseState extends State<ActivarClase> {
           icon: const Icon(Icons.notifications_none, color: Colors.black87),
           onPressed: () {},
         ),
-      ], // <-- Fíjate que aquí ya no está el Padding ni el icono del reloj de arena
+      ],
     );
   }
 
@@ -404,13 +408,10 @@ class _ActivarClaseState extends State<ActivarClase> {
                         color: _colorPrimario,
                       ),
                       const SizedBox(width: 8),
-                      Expanded(
+                      const Expanded(
                         child: Text(
                           'Perímetro Campus Florencia asegurado',
-                          style: const TextStyle(
-                            fontSize: 11,
-                            color: Colors.black87,
-                          ),
+                          style: TextStyle(fontSize: 11, color: Colors.black87),
                           overflow: TextOverflow.ellipsis,
                         ),
                       ),
@@ -598,14 +599,9 @@ class _ActivarClaseState extends State<ActivarClase> {
                   borderRadius: BorderRadius.circular(12),
                 ),
                 child: Row(
-                  // <-- Le quitamos el const a la fila
                   children: [
-                    const Icon(
-                      Icons.refresh,
-                      color: Colors.white,
-                      size: 12,
-                    ), // <-- const aquí
-                    const SizedBox(width: 4), // <-- const aquí
+                    const Icon(Icons.refresh, color: Colors.white, size: 12),
+                    const SizedBox(width: 4),
                     Text(
                       '${_segundosRotacion}s',
                       style: const TextStyle(
@@ -635,7 +631,7 @@ class _ActivarClaseState extends State<ActivarClase> {
               ),
               Container(
                 decoration: BoxDecoration(
-                  color: Colors.white.withOpacity(0.1),
+                  color: Colors.white.withValues(alpha: 0.1),
                   borderRadius: BorderRadius.circular(8),
                 ),
                 child: IconButton(
@@ -657,12 +653,12 @@ class _ActivarClaseState extends State<ActivarClase> {
           Container(
             padding: const EdgeInsets.all(12),
             decoration: BoxDecoration(
-              color: Colors.white.withOpacity(0.1),
+              color: Colors.white.withValues(alpha: 0.1),
               borderRadius: BorderRadius.circular(12),
             ),
             child: Row(
               children: [
-                // ¡AQUÍ ESTÁ LA MAGIA! Generamos el QR real usando el código de Firebase
+                // Generamos el QR real usando el código de Firebase
                 Container(
                   padding: const EdgeInsets.all(4),
                   decoration: BoxDecoration(
@@ -670,9 +666,9 @@ class _ActivarClaseState extends State<ActivarClase> {
                     borderRadius: BorderRadius.circular(8),
                   ),
                   child: QrImageView(
-                    data: codigoReal, // El QR contendrá el PIN actual
+                    data: codigoReal,
                     version: QrVersions.auto,
-                    size: 48.0, // Tamaño adaptado a tu diseño
+                    size: 48.0,
                     backgroundColor: Colors.white,
                   ),
                 ),
@@ -698,10 +694,7 @@ class _ActivarClaseState extends State<ActivarClase> {
                 ),
                 ElevatedButton.icon(
                   onPressed: () {
-                    _mostrarQRAmpliado(
-                      context,
-                      codigoReal,
-                    ); // <-- AQUÍ LLAMAMOS A LA FUNCIÓN
+                    _mostrarQRAmpliado(context, codigoReal);
                   },
                   icon: const Icon(
                     Icons.fullscreen,
@@ -1008,12 +1001,18 @@ class _ActivarClaseState extends State<ActivarClase> {
           String estadoTexto = aTiempo ? 'A tiempo' : 'Retardo';
 
           // Extraer las iniciales del nombre real
-          List<String> partesNombre = nombre.split(' ');
+          List<String> partesNombre = nombre
+              .trim()
+              .split(RegExp(r'\s+'))
+              .where((p) => p.isNotEmpty)
+              .toList();
           String iniciales = "";
-          if (partesNombre.isNotEmpty)
+          if (partesNombre.isNotEmpty) {
             iniciales += partesNombre[0][0].toUpperCase();
-          if (partesNombre.length > 1)
+          }
+          if (partesNombre.length > 1) {
             iniciales += partesNombre[1][0].toUpperCase();
+          }
 
           return Padding(
             padding: const EdgeInsets.only(bottom: 8.0),
@@ -1115,7 +1114,7 @@ class _ActivarClaseState extends State<ActivarClase> {
               String idDeHoy =
                   "${ahora.year}-${ahora.month.toString().padLeft(2, '0')}-${ahora.day.toString().padLeft(2, '0')}";
 
-              // 2. Navegación real a nuestra nueva Fase 1
+              // 2. Navegación real a ListaManual
               Navigator.push(
                 context,
                 MaterialPageRoute(
@@ -1123,13 +1122,12 @@ class _ActivarClaseState extends State<ActivarClase> {
                     cursoId: widget.cursoId,
                     nombreAsignatura: widget.titulo,
                     salon: widget.salon,
-                    sesionId: idDeHoy, // <-- ¡AQUÍ ESTÁ LA MAGIA!
+                    sesionId: idDeHoy,
                   ),
                 ),
               );
             },
             icon: const Icon(Icons.checklist_rtl, size: 18),
-            // Mantenemos el FittedBox para evitar el error rojo de los píxeles
             label: const FittedBox(
               fit: BoxFit.scaleDown,
               child: Text(
@@ -1197,7 +1195,7 @@ class _ActivarClaseState extends State<ActivarClase> {
               ),
             ),
             style: ElevatedButton.styleFrom(
-              backgroundColor: const Color(0xFF00382A), // Ajusta al color primario si tienes la variable _colorPrimario
+              backgroundColor: _colorPrimario,
               foregroundColor: Colors.white,
               elevation: 0,
               padding: const EdgeInsets.symmetric(vertical: 14),
@@ -1296,7 +1294,7 @@ class _ActivarClaseState extends State<ActivarClase> {
                     ),
                     Container(
                       decoration: BoxDecoration(
-                        color: Colors.white.withOpacity(0.1),
+                        color: Colors.white.withValues(alpha: 0.1),
                         shape: BoxShape.circle,
                       ),
                       child: IconButton(
@@ -1318,7 +1316,7 @@ class _ActivarClaseState extends State<ActivarClase> {
                   child: QrImageView(
                     data: codigoReal,
                     version: QrVersions.auto,
-                    size: 260.0, // Tamaño gigante
+                    size: 260.0,
                     backgroundColor: Colors.white,
                   ),
                 ),
