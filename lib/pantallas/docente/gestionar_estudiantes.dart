@@ -71,11 +71,10 @@ class GestionarEstudiantes extends StatefulWidget {
 
 class _EstadoGestionarEstudiantes extends State<GestionarEstudiantes> {
   final Color _colorTema = const Color(0xFF00382A);
-  bool _cargando = true; // Inicia en true para no mostrar vacío de inmediato
+  bool _cargando = true;
   bool _sincronizado = true;
-  String _nombreArchivo = 'Ningún archivo seleccionado'; // Cero datos quemados
+  String _nombreArchivo = 'Ningún archivo seleccionado';
 
-  // LISTA COMPLETAMENTE VACÍA. Cero datos quemados.
   final List<EstudianteModelo> _estudiantes = [];
 
   @override
@@ -104,7 +103,6 @@ class _EstadoGestionarEstudiantes extends State<GestionarEstudiantes> {
           }
         });
 
-        // Corrige y fuerza el valor real en la base de datos al cargar
         await FirebaseFirestore.instance
             .collection('cursos')
             .doc(widget.cursoId)
@@ -178,8 +176,8 @@ class _EstadoGestionarEstudiantes extends State<GestionarEstudiantes> {
 
     showDialog(
       context: context,
-      builder: (context) => StatefulBuilder(
-        builder: (context, setModalState) => AlertDialog(
+      builder: (dialogContext) => StatefulBuilder(
+        builder: (dialogContext, setModalState) => AlertDialog(
           backgroundColor: const Color(0xFFE8F5EE),
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(16),
@@ -272,7 +270,9 @@ class _EstadoGestionarEstudiantes extends State<GestionarEstudiantes> {
           ),
           actions: [
             TextButton(
-              onPressed: guardandoModal ? null : () => Navigator.pop(context),
+              onPressed: guardandoModal
+                  ? null
+                  : () => Navigator.pop(dialogContext),
               child: const Text(
                 'Cancelar',
                 style: TextStyle(color: Colors.black54),
@@ -300,7 +300,6 @@ class _EstadoGestionarEstudiantes extends State<GestionarEstudiantes> {
                         return;
                       }
 
-                      // --- NUEVA VALIDACIÓN DE DUPLICADOS ---
                       String documentoDigitado = controllerDocumento.text
                           .trim();
 
@@ -313,10 +312,9 @@ class _EstadoGestionarEstudiantes extends State<GestionarEstudiantes> {
                             'El documento $documentoDigitado ya está registrado.',
                             esError: true,
                           );
-                          return; // Bloquea el guardado
+                          return;
                         }
                       }
-                      // --------------------------------------
 
                       if (correo.isNotEmpty) {
                         if (!correo.contains('@')) {
@@ -343,7 +341,6 @@ class _EstadoGestionarEstudiantes extends State<GestionarEstudiantes> {
                         );
 
                         if (widget.cursoId != null) {
-                          // 1. Guardar estudiante en la subcolección
                           DocumentReference docRef = await FirebaseFirestore
                               .instance
                               .collection('cursos')
@@ -353,13 +350,12 @@ class _EstadoGestionarEstudiantes extends State<GestionarEstudiantes> {
 
                           nuevoEstudiante.id = docRef.id;
 
-                          // 2. Actualizar la lista local
+                          if (!mounted) return;
                           setState(() {
                             _estudiantes.add(nuevoEstudiante);
                             _sincronizado = true;
                           });
 
-                          // 3. Sobreescribir el contador con la cantidad exacta actual
                           await FirebaseFirestore.instance
                               .collection('cursos')
                               .doc(widget.cursoId)
@@ -370,18 +366,28 @@ class _EstadoGestionarEstudiantes extends State<GestionarEstudiantes> {
                           nuevoEstudiante.id = DateTime.now()
                               .millisecondsSinceEpoch
                               .toString();
+                          if (!mounted) return;
                           setState(() {
                             _estudiantes.add(nuevoEstudiante);
                           });
                         }
 
+                        if (dialogContext.mounted) {
+                          Navigator.pop(dialogContext);
+                        }
                         if (mounted) {
-                          Navigator.pop(context);
                           _mostrarMensaje('Estudiante guardado exitosamente');
                         }
                       } catch (e) {
-                        setModalState(() => guardandoModal = false);
-                        _mostrarMensaje('Error al guardar: $e', esError: true);
+                        if (dialogContext.mounted) {
+                          setModalState(() => guardandoModal = false);
+                        }
+                        if (mounted) {
+                          _mostrarMensaje(
+                            'Error al guardar: $e',
+                            esError: true,
+                          );
+                        }
                       }
                     },
               child: guardandoModal
@@ -408,10 +414,14 @@ class _EstadoGestionarEstudiantes extends State<GestionarEstudiantes> {
   }
 
   String _obtenerIniciales(String nombre) {
-    List<String> partes = nombre.trim().split(' ');
+    final List<String> partes = nombre
+        .trim()
+        .split(RegExp(r'\s+'))
+        .where((p) => p.isNotEmpty)
+        .toList();
     if (partes.length >= 2) {
       return '${partes[0][0]}${partes[1][0]}'.toUpperCase();
-    } else if (partes.isNotEmpty && partes[0].isNotEmpty) {
+    } else if (partes.isNotEmpty) {
       return partes[0][0].toUpperCase();
     }
     return 'E';
@@ -468,12 +478,12 @@ class _EstadoGestionarEstudiantes extends State<GestionarEstudiantes> {
               fontWeight: FontWeight.bold,
               fontSize: 16,
             ),
-            overflow: TextOverflow.ellipsis, // Solución overflow
+            overflow: TextOverflow.ellipsis,
           ),
           Text(
             '${widget.nombreAsignatura} - ${widget.salon}',
             style: const TextStyle(color: Colors.black54, fontSize: 11),
-            overflow: TextOverflow.ellipsis, // Solución overflow
+            overflow: TextOverflow.ellipsis,
           ),
         ],
       ),
@@ -546,15 +556,14 @@ class _EstadoGestionarEstudiantes extends State<GestionarEstudiantes> {
                               fontWeight: FontWeight.bold,
                               color: Colors.black87,
                             ),
-                            overflow:
-                                TextOverflow.ellipsis, // Solución overflow
+                            overflow: TextOverflow.ellipsis,
                           ),
                         ),
                       ],
                     ),
                     const SizedBox(height: 2),
                     const Text(
-                      'Ingeniería de Sistemas', // Dinámico o genérico sin fechas quemadas
+                      'Ingeniería de Sistemas',
                       style: TextStyle(fontSize: 11, color: Colors.black54),
                       overflow: TextOverflow.ellipsis,
                     ),
@@ -621,7 +630,7 @@ class _EstadoGestionarEstudiantes extends State<GestionarEstudiantes> {
                             color: Colors.black87,
                             fontWeight: FontWeight.w500,
                           ),
-                          overflow: TextOverflow.ellipsis, // Solución overflow
+                          overflow: TextOverflow.ellipsis,
                         ),
                       ),
                     ],
@@ -771,20 +780,19 @@ class _EstadoGestionarEstudiantes extends State<GestionarEstudiantes> {
                           const SizedBox(width: 4),
                           Expanded(
                             child: Text(
-                              '${_estudiantes.length} estudiantes cargados', // Conteo real de la lista
+                              '${_estudiantes.length} estudiantes cargados',
                               style: const TextStyle(
                                 fontSize: 12,
                                 fontWeight: FontWeight.bold,
                                 color: Colors.black87,
                               ),
-                              overflow:
-                                  TextOverflow.ellipsis, // Solución overflow
+                              overflow: TextOverflow.ellipsis,
                             ),
                           ),
                         ],
                       ),
                       Text(
-                        _nombreArchivo, // Variable dinámica en vez de texto quemado
+                        _nombreArchivo,
                         style: const TextStyle(
                           fontSize: 10,
                           color: Colors.black54,
@@ -796,7 +804,7 @@ class _EstadoGestionarEstudiantes extends State<GestionarEstudiantes> {
                 ),
                 const SizedBox(width: 6),
                 OutlinedButton.icon(
-                  onPressed: _cargarArchivoExcel, // <-- Conecta la función real
+                  onPressed: _cargarArchivoExcel,
                   icon: const Icon(
                     Icons.sync,
                     size: 14,
@@ -908,7 +916,6 @@ class _EstadoGestionarEstudiantes extends State<GestionarEstudiantes> {
             ],
           ),
           const SizedBox(height: 16),
-          // ESTADO VACÍO DINÁMICO
           if (_estudiantes.isEmpty)
             const Padding(
               padding: EdgeInsets.symmetric(vertical: 32.0),
@@ -1000,8 +1007,6 @@ class _EstadoGestionarEstudiantes extends State<GestionarEstudiantes> {
                           ],
                         ),
                       ),
-
-                      // --- AQUÍ ESTÁN LOS DOS BOTONES AGRUPADOS (EDITAR Y ELIMINAR) ---
                       Row(
                         mainAxisSize: MainAxisSize.min,
                         children: [
@@ -1031,7 +1036,6 @@ class _EstadoGestionarEstudiantes extends State<GestionarEstudiantes> {
                               try {
                                 if (widget.cursoId != null &&
                                     estudiante.id.isNotEmpty) {
-                                  // 1. Borrar documento en la subcolección
                                   await FirebaseFirestore.instance
                                       .collection('cursos')
                                       .doc(widget.cursoId)
@@ -1039,28 +1043,28 @@ class _EstadoGestionarEstudiantes extends State<GestionarEstudiantes> {
                                       .doc(estudiante.id)
                                       .delete();
 
-                                  // 2. Quitar de la lista local
+                                  if (!mounted) return;
                                   setState(() {
                                     _estudiantes.removeAt(index);
                                   });
 
-                                  // 3. Guardar el tamaño real exacto (garantizando mínimo 0)
-                                  int totalReal = _estudiantes.length < 0
-                                      ? 0
-                                      : _estudiantes.length;
                                   await FirebaseFirestore.instance
                                       .collection('cursos')
                                       .doc(widget.cursoId)
-                                      .update({'totalEstudiantes': totalReal});
+                                      .update({
+                                        'totalEstudiantes': _estudiantes.length,
+                                      });
                                 } else {
                                   setState(() {
                                     _estudiantes.removeAt(index);
                                   });
                                 }
+                                if (!mounted) return;
                                 _mostrarMensaje(
                                   'Estudiante eliminado correctamente',
                                 );
                               } catch (e) {
+                                if (!mounted) return;
                                 _mostrarMensaje(
                                   'Error al eliminar estudiante: $e',
                                   esError: true,
@@ -1072,8 +1076,6 @@ class _EstadoGestionarEstudiantes extends State<GestionarEstudiantes> {
                           ),
                         ],
                       ),
-
-                      // -------------------------------------------------------------
                     ],
                   ),
                 );
@@ -1088,7 +1090,6 @@ class _EstadoGestionarEstudiantes extends State<GestionarEstudiantes> {
     return Column(
       mainAxisSize: MainAxisSize.min,
       children: [
-        // Botón de eliminar todos (Solo aparece si hay estudiantes en la lista)
         if (_estudiantes.isNotEmpty) ...[
           TextButton.icon(
             onPressed: _mostrarDialogoEliminarTodos,
@@ -1108,8 +1109,6 @@ class _EstadoGestionarEstudiantes extends State<GestionarEstudiantes> {
           ),
           const SizedBox(height: 8),
         ],
-
-        // Tu botón actual de Guardar Cambios
         SizedBox(
           width: double.infinity,
           height: 52,
@@ -1147,9 +1146,7 @@ class _EstadoGestionarEstudiantes extends State<GestionarEstudiantes> {
     try {
       fp.PlatformFile? archivo = await fp.FilePicker.pickFile(
         type: fp.FileType.custom,
-        allowedExtensions: [
-          'xlsx',
-        ], // Solo permitimos .xlsx para evitar errores
+        allowedExtensions: ['xlsx'],
       );
 
       if (archivo != null) {
@@ -1216,6 +1213,7 @@ class _EstadoGestionarEstudiantes extends State<GestionarEstudiantes> {
           break;
         }
 
+        if (!mounted) return;
         if (nuevosEstudiantes.isNotEmpty) {
           setState(() {
             _estudiantes.addAll(nuevosEstudiantes);
@@ -1242,12 +1240,12 @@ class _EstadoGestionarEstudiantes extends State<GestionarEstudiantes> {
         }
       }
     } catch (e) {
+      if (!mounted) return;
       _mostrarMensaje('Error al procesar el archivo Excel: $e', esError: true);
     }
   }
 
   void _mostrarDialogoEditarEstudiante(EstudianteModelo estudiante, int index) {
-    // 1. Inicializamos los controladores con los datos actuales del estudiante
     final controllerNombre = TextEditingController(
       text: estudiante.nombreCompleto,
     );
@@ -1261,8 +1259,8 @@ class _EstadoGestionarEstudiantes extends State<GestionarEstudiantes> {
 
     showDialog(
       context: context,
-      builder: (context) => StatefulBuilder(
-        builder: (context, setModalState) => AlertDialog(
+      builder: (dialogContext) => StatefulBuilder(
+        builder: (dialogContext, setModalState) => AlertDialog(
           backgroundColor: const Color(0xFFE8F5EE),
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(16),
@@ -1354,7 +1352,9 @@ class _EstadoGestionarEstudiantes extends State<GestionarEstudiantes> {
           ),
           actions: [
             TextButton(
-              onPressed: guardandoModal ? null : () => Navigator.pop(context),
+              onPressed: guardandoModal
+                  ? null
+                  : () => Navigator.pop(dialogContext),
               child: const Text(
                 'Cancelar',
                 style: TextStyle(color: Colors.black54),
@@ -1397,7 +1397,6 @@ class _EstadoGestionarEstudiantes extends State<GestionarEstudiantes> {
                       setModalState(() => guardandoModal = true);
 
                       try {
-                        // 2. Creamos el objeto actualizado manteniendo el mismo ID
                         EstudianteModelo estudianteActualizado =
                             EstudianteModelo(
                               id: estudiante.id,
@@ -1408,7 +1407,6 @@ class _EstadoGestionarEstudiantes extends State<GestionarEstudiantes> {
                               telefono: controllerTelefono.text.trim(),
                             );
 
-                        // 3. Actualizamos en Firestore si ya existe en la base de datos
                         if (widget.cursoId != null &&
                             estudiante.id.isNotEmpty) {
                           await FirebaseFirestore.instance
@@ -1419,23 +1417,30 @@ class _EstadoGestionarEstudiantes extends State<GestionarEstudiantes> {
                               .update(estudianteActualizado.toMap());
                         }
 
-                        // 4. Actualizamos la lista local y cerramos
                         if (mounted) {
                           setState(() {
                             _estudiantes[index] = estudianteActualizado;
                             _sincronizado = true;
                           });
-                          Navigator.pop(context);
+                        }
+                        if (dialogContext.mounted) {
+                          Navigator.pop(dialogContext);
+                        }
+                        if (mounted) {
                           _mostrarMensaje(
                             'Estudiante actualizado exitosamente',
                           );
                         }
                       } catch (e) {
-                        setModalState(() => guardandoModal = false);
-                        _mostrarMensaje(
-                          'Error al actualizar: $e',
-                          esError: true,
-                        );
+                        if (dialogContext.mounted) {
+                          setModalState(() => guardandoModal = false);
+                        }
+                        if (mounted) {
+                          _mostrarMensaje(
+                            'Error al actualizar: $e',
+                            esError: true,
+                          );
+                        }
                       }
                     },
               child: guardandoModal
@@ -1464,17 +1469,15 @@ class _EstadoGestionarEstudiantes extends State<GestionarEstudiantes> {
   void _mostrarDialogoEliminarTodos() {
     if (_estudiantes.isEmpty) return;
 
-    final TextEditingController _confirmacionController =
+    final TextEditingController confirmacionController =
         TextEditingController();
     bool eliminando = false;
 
     showDialog(
       context: context,
-      builder: (context) => StatefulBuilder(
-        builder: (context, setModalState) => AlertDialog(
-          backgroundColor: const Color(
-            0xFFFBE9E7,
-          ), // Fondo rojizo claro de advertencia
+      builder: (dialogContext) => StatefulBuilder(
+        builder: (dialogContext, setModalState) => AlertDialog(
+          backgroundColor: const Color(0xFFFBE9E7),
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(16),
           ),
@@ -1506,7 +1509,7 @@ class _EstadoGestionarEstudiantes extends State<GestionarEstudiantes> {
               ),
               const SizedBox(height: 8),
               TextField(
-                controller: _confirmacionController,
+                controller: confirmacionController,
                 decoration: InputDecoration(
                   filled: true,
                   fillColor: Colors.white,
@@ -1517,14 +1520,14 @@ class _EstadoGestionarEstudiantes extends State<GestionarEstudiantes> {
                   hintText: 'ELIMINAR',
                 ),
                 onChanged: (value) {
-                  setModalState(() {}); // Actualiza la vista para habilitar el botón cuando escriba
+                  setModalState(() {});
                 },
               ),
             ],
           ),
           actions: [
             TextButton(
-              onPressed: eliminando ? null : () => Navigator.pop(context),
+              onPressed: eliminando ? null : () => Navigator.pop(dialogContext),
               child: const Text(
                 'Cancelar',
                 style: TextStyle(color: Colors.black54),
@@ -1537,9 +1540,8 @@ class _EstadoGestionarEstudiantes extends State<GestionarEstudiantes> {
                   borderRadius: BorderRadius.circular(10),
                 ),
               ),
-              // El botón se habilita SOLO si escribió la palabra exacta en mayúsculas
               onPressed:
-                  (_confirmacionController.text.trim() != 'ELIMINAR' ||
+                  (confirmacionController.text.trim() != 'ELIMINAR' ||
                       eliminando)
                   ? null
                   : () async {
@@ -1547,49 +1549,50 @@ class _EstadoGestionarEstudiantes extends State<GestionarEstudiantes> {
 
                       try {
                         if (widget.cursoId != null) {
-                          // 1. Obtener todos los documentos de los estudiantes
                           var snapshot = await FirebaseFirestore.instance
                               .collection('cursos')
                               .doc(widget.cursoId)
                               .collection('estudiantes')
                               .get();
 
-                          // 2. Crear un WriteBatch (Lote de escritura masiva)
                           var batch = FirebaseFirestore.instance.batch();
 
-                          // 3. Añadir cada estudiante al lote para ser eliminado
                           for (var doc in snapshot.docs) {
                             batch.delete(doc.reference);
                           }
 
-                          // 4. Añadir la actualización del contador a 0 en el mismo lote
                           var cursoRef = FirebaseFirestore.instance
                               .collection('cursos')
                               .doc(widget.cursoId);
                           batch.update(cursoRef, {'totalEstudiantes': 0});
 
-                          // 5. ¡Ejecutar todo de un solo golpe en Firebase!
                           await batch.commit();
                         }
 
-                        // 6. Limpiar la lista local de la pantalla
                         if (mounted) {
                           setState(() {
                             _estudiantes.clear();
-                            _sincronizado =
-                                true; // Ya no hay cambios pendientes
+                            _sincronizado = true;
                           });
-                          Navigator.pop(context);
+                        }
+                        if (dialogContext.mounted) {
+                          Navigator.pop(dialogContext);
+                        }
+                        if (mounted) {
                           _mostrarMensaje(
                             'Todos los estudiantes han sido eliminados del curso.',
                           );
                         }
                       } catch (e) {
-                        setModalState(() => eliminando = false);
-                        _mostrarMensaje(
-                          'Error al vaciar la lista: $e',
-                          esError: true,
-                        );
+                        if (dialogContext.mounted) {
+                          setModalState(() => eliminando = false);
+                        }
+                        if (mounted) {
+                          _mostrarMensaje(
+                            'Error al vaciar la lista: $e',
+                            esError: true,
+                          );
+                        }
                       }
                     },
               child: eliminando

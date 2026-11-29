@@ -7,6 +7,8 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'reporte_curso.dart';
 import 'revisar_justificaciones.dart';
 
+typedef JsonMap = Map<String, dynamic>;
+
 class ListaCursosReporte extends StatefulWidget {
   const ListaCursosReporte({super.key});
 
@@ -22,7 +24,7 @@ class _ListaCursosReporteState extends State<ListaCursosReporte> {
   final Color _colorFondo = const Color(0xFFF9F9FF);
   final Color _colorTarjetaClara = const Color(0xFFEEF0FF);
 
-  Stream<QuerySnapshot>? _streamCursos;
+  Stream<QuerySnapshot<JsonMap>>? _streamCursos;
 
   @override
   void initState() {
@@ -49,7 +51,7 @@ class _ListaCursosReporteState extends State<ListaCursosReporte> {
       appBar: _construirAppBar(),
       body: _streamCursos == null
           ? const Center(child: Text('Sin sesión activa'))
-          : StreamBuilder<QuerySnapshot>(
+          : StreamBuilder<QuerySnapshot<JsonMap>>(
               stream: _streamCursos,
               builder: (context, snapshot) {
                 if (snapshot.connectionState == ConnectionState.waiting) {
@@ -70,7 +72,7 @@ class _ListaCursosReporteState extends State<ListaCursosReporte> {
                 final todosLosCursos = snapshot.data!.docs;
 
                 final cursosFiltrados = todosLosCursos.where((doc) {
-                  final data = doc.data() as Map<String, dynamic>;
+                  final JsonMap data = doc.data();
                   final nombre = (data['nombreAsignatura'] ?? '')
                       .toString()
                       .toLowerCase();
@@ -302,7 +304,7 @@ class _ListaCursosReporteState extends State<ListaCursosReporte> {
 }
 
 class _TarjetaCursoReporteItem extends StatefulWidget {
-  final DocumentSnapshot doc;
+  final DocumentSnapshot<JsonMap> doc;
   final Color colorPrimario;
   final Color colorTarjetaClara;
 
@@ -319,9 +321,9 @@ class _TarjetaCursoReporteItem extends StatefulWidget {
 }
 
 class _TarjetaCursoReporteItemState extends State<_TarjetaCursoReporteItem> {
-  StreamSubscription<QuerySnapshot>? _subSesiones;
-  final Map<String, StreamSubscription<QuerySnapshot>> _subsJustificaciones =
-      {};
+  StreamSubscription<QuerySnapshot<JsonMap>>? _subSesiones;
+  final Map<String, StreamSubscription<QuerySnapshot<JsonMap>>>
+  _subsJustificaciones = {};
   final Map<String, int> _pendientesPorSesion = {};
 
   int get _totalPendientes =>
@@ -386,8 +388,7 @@ class _TarjetaCursoReporteItemState extends State<_TarjetaCursoReporteItem> {
                   .listen((justSnap) {
                     int contPendientes = 0;
                     for (final jDoc in justSnap.docs) {
-                      final Map<String, dynamic> jData =
-                          jDoc.data() as Map<String, dynamic>;
+                      final JsonMap jData = jDoc.data();
                       final String estado = (jData['estado'] ?? 'pendiente')
                           .toString()
                           .toLowerCase()
@@ -414,7 +415,7 @@ class _TarjetaCursoReporteItemState extends State<_TarjetaCursoReporteItem> {
 
   @override
   Widget build(BuildContext context) {
-    final data = widget.doc.data() as Map<String, dynamic>;
+    final JsonMap data = widget.doc.data() ?? {};
     final cursoId = widget.doc.id;
     final titulo = (data['nombreAsignatura'] ?? 'Asignatura').toString();
     final codigo = (data['codigo'] ?? 'SIS-000').toString();

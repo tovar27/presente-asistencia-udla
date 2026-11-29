@@ -6,6 +6,8 @@ import 'package:flutter/material.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:share_plus/share_plus.dart';
 
+typedef JsonMap = Map<String, dynamic>;
+
 class ReporteCursoScreen extends StatefulWidget {
   final String cursoId;
   final String nombreAsignatura;
@@ -23,8 +25,8 @@ class ReporteCursoScreen extends StatefulWidget {
 class _ReporteCursoScreenState extends State<ReporteCursoScreen> {
   final TextEditingController _controladorBusqueda = TextEditingController();
 
-  List _todosLosEstudiantes = [];
-  List _estudiantesFiltrados = [];
+  List<JsonMap> _todosLosEstudiantes = [];
+  List<JsonMap> _estudiantesFiltrados = [];
 
   bool _cargando = true;
   int _totalHorasCurso = 36;
@@ -52,7 +54,7 @@ class _ReporteCursoScreenState extends State<ReporteCursoScreen> {
     return limpio.replaceAll(RegExp(r'\.0+$'), '');
   }
 
-  Future _exportarAExcel() async {
+  Future<void> _exportarAExcel() async {
     try {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
@@ -73,8 +75,7 @@ class _ReporteCursoScreenState extends State<ReporteCursoScreen> {
         TextCellValue('Porcentaje'),
       ]);
 
-      for (final item in _todosLosEstudiantes) {
-        final Map<String, dynamic> est = item as Map<String, dynamic>;
+      for (final JsonMap est in _todosLosEstudiantes) {
         sheet.appendRow([
           TextCellValue(est['nombre'].toString()),
           TextCellValue(est['id'].toString()),
@@ -98,9 +99,12 @@ class _ReporteCursoScreenState extends State<ReporteCursoScreen> {
       await file.writeAsBytes(fileBytes);
 
       if (mounted) {
-        await Share.shareXFiles(
-          [XFile(filePath)],
-          text: 'Reporte Semestral de Asistencia - ${widget.nombreAsignatura}',
+        await SharePlus.instance.share(
+          ShareParams(
+            files: [XFile(filePath)],
+            text:
+                'Reporte Semestral de Asistencia - ${widget.nombreAsignatura}',
+          ),
         );
       }
     } catch (e) {
@@ -116,7 +120,7 @@ class _ReporteCursoScreenState extends State<ReporteCursoScreen> {
     }
   }
 
-  Future _cargarDatosDesdeFirebase() async {
+  Future<void> _cargarDatosDesdeFirebase() async {
     if (mounted) {
       setState(() => _cargando = true);
     }
@@ -128,9 +132,8 @@ class _ReporteCursoScreenState extends State<ReporteCursoScreen> {
       // 1. Obtener configuración del curso (intensidad horaria)
       final cursoDoc = await cursoRef.get();
       int totalHorasCurso = 36;
-      if (cursoDoc.exists && cursoDoc.data() != null) {
-        final Map<String, dynamic> cursoData =
-            cursoDoc.data() as Map<String, dynamic>;
+      final JsonMap? cursoData = cursoDoc.data();
+      if (cursoDoc.exists && cursoData != null) {
         final dynamic intensidad = cursoData['intensidadHoras'];
         if (intensidad is num && intensidad > 0) {
           totalHorasCurso = intensidad.toInt();
@@ -143,12 +146,11 @@ class _ReporteCursoScreenState extends State<ReporteCursoScreen> {
       // 3. Obtener sesiones del curso
       final sesionesSnap = await cursoRef.collection('sesiones').get();
 
-      // 4. Pre-cargar asistencias de cada sesión finalizada (QR, Token, Lista y Justificadas)
-      final List sesionesEvaluables = [];
+      // 4. Pre-cargar asistencias de cada sesión finalizada
+      final List<_InfoSesionProcesada> sesionesEvaluables = [];
 
       for (final sesionDoc in sesionesSnap.docs) {
-        final Map<String, dynamic> sesionData =
-            sesionDoc.data() as Map<String, dynamic>;
+        final JsonMap sesionData = sesionDoc.data();
         final String estadoSesion = (sesionData['estado'] ?? '')
             .toString()
             .toLowerCase()
@@ -158,7 +160,6 @@ class _ReporteCursoScreenState extends State<ReporteCursoScreen> {
             estadoSesion == 'en_curso' ||
             sesionData['activa'] == true;
 
-        // No computar fallas en sesiones que aún están abiertas en vivo
         if (esActiva) continue;
 
         final int duracionHoras = (sesionData['duracionHoras'] is num)
@@ -167,7 +168,6 @@ class _ReporteCursoScreenState extends State<ReporteCursoScreen> {
 
         final Map<String, String> estadosPorId = {};
 
-        // Primero leer mapa registrosAsistencia si existe
         final dynamic rawRegistros = sesionData['registrosAsistencia'];
         if (rawRegistros is Map) {
           rawRegistros.forEach((key, value) {
@@ -181,13 +181,11 @@ class _ReporteCursoScreenState extends State<ReporteCursoScreen> {
           });
         }
 
-        // Luego sobrescribir con la subcolección 'asistencias' (fuente de verdad en vivo)
         final asistenciasSnap = await sesionDoc.reference
             .collection('asistencias')
             .get();
         for (final asistDoc in asistenciasSnap.docs) {
-          final Map<String, dynamic> aData =
-              asistDoc.data() as Map<String, dynamic>;
+          final JsonMap aData = asistDoc.data();
           final String estadoAsist = (aData['estado'] ?? '')
               .toString()
               .toLowerCase()
@@ -195,7 +193,7 @@ class _ReporteCursoScreenState extends State<ReporteCursoScreen> {
 
           if (estadoAsist.isEmpty) continue;
 
-          final List claves = [
+          final List<String> claves = [
             asistDoc.id.trim(),
             _normalizarId(asistDoc.id),
             (aData['documento'] ?? '').toString().trim(),
@@ -206,8 +204,7 @@ class _ReporteCursoScreenState extends State<ReporteCursoScreen> {
             (aData['uid'] ?? '').toString().trim(),
           ];
 
-          for (final clave in claves) {
-            final String k = clave.toString();
+          for (final String k in claves) {
             if (k.isNotEmpty) {
               estadosPorId[k] = estadoAsist;
             }
@@ -222,7 +219,7 @@ class _ReporteCursoScreenState extends State<ReporteCursoScreen> {
         );
       }
 
-      final List listaTemporal = [];
+      final List<JsonMap> listaTemporal = [];
       final double maxFallasPermitidas = totalHorasCurso * 0.2;
 
       double sumaPorcentajes = 0.0;
@@ -232,7 +229,7 @@ class _ReporteCursoScreenState extends State<ReporteCursoScreen> {
 
       // 5. Calcular horas y estado reglamentario de cada estudiante
       for (final estDoc in estudiantesSnap.docs) {
-        final Map<String, dynamic> data = estDoc.data() as Map<String, dynamic>;
+        final JsonMap data = estDoc.data();
         final String nombre =
             (data['nombreCompleto'] ?? data['nombre'] ?? 'Sin nombre')
                 .toString()
@@ -250,7 +247,7 @@ class _ReporteCursoScreenState extends State<ReporteCursoScreen> {
             ? documento
             : (codigo.isNotEmpty ? codigo : docIdNorm);
 
-        final Set candidatosId = {};
+        final Set<String> candidatosId = {};
         for (final posible in [
           rawDocId,
           docIdNorm,
@@ -267,12 +264,9 @@ class _ReporteCursoScreenState extends State<ReporteCursoScreen> {
 
         int fallasHoras = 0;
 
-        for (final itemSesion in sesionesEvaluables) {
-          final _InfoSesionProcesada sesion =
-              itemSesion as _InfoSesionProcesada;
+        for (final _InfoSesionProcesada sesion in sesionesEvaluables) {
           String? estadoEnClase;
-          for (final itemId in candidatosId) {
-            final String id = itemId.toString();
+          for (final String id in candidatosId) {
             if (sesion.estadosPorId.containsKey(id)) {
               estadoEnClase = sesion.estadosPorId[id];
               break;
@@ -365,8 +359,7 @@ class _ReporteCursoScreenState extends State<ReporteCursoScreen> {
       _estudiantesFiltrados = List.from(_todosLosEstudiantes);
     } else {
       final busquedaLower = texto.toLowerCase();
-      _estudiantesFiltrados = _todosLosEstudiantes.where((item) {
-        final Map<String, dynamic> est = item as Map<String, dynamic>;
+      _estudiantesFiltrados = _todosLosEstudiantes.where((JsonMap est) {
         final nombreLower = est['nombre'].toString().toLowerCase();
         final idLower = est['id'].toString().toLowerCase();
         return nombreLower.contains(busquedaLower) ||
@@ -504,7 +497,7 @@ class _ReporteCursoScreenState extends State<ReporteCursoScreen> {
                       borderRadius: BorderRadius.circular(16),
                       boxShadow: [
                         BoxShadow(
-                          color: Colors.black.withOpacity(0.05),
+                          color: Colors.black.withValues(alpha: 0.05),
                           blurRadius: 10,
                           offset: const Offset(0, 4),
                         ),
@@ -724,9 +717,7 @@ class _ReporteCursoScreenState extends State<ReporteCursoScreen> {
                           physics: const NeverScrollableScrollPhysics(),
                           itemCount: _estudiantesFiltrados.length,
                           itemBuilder: (context, index) {
-                            final Map<String, dynamic> est =
-                                _estudiantesFiltrados[index]
-                                    as Map<String, dynamic>;
+                            final JsonMap est = _estudiantesFiltrados[index];
                             return Padding(
                               padding: const EdgeInsets.only(bottom: 12.0),
                               child: _construirTarjetaEstudiante(
@@ -815,10 +806,10 @@ class _ReporteCursoScreenState extends State<ReporteCursoScreen> {
       decoration: BoxDecoration(
         color: Colors.white,
         borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: Colors.black.withOpacity(0.04)),
+        border: Border.all(color: Colors.black.withValues(alpha: 0.04)),
         boxShadow: [
           BoxShadow(
-            color: Colors.black.withOpacity(0.02),
+            color: Colors.black.withValues(alpha: 0.02),
             blurRadius: 8,
             offset: const Offset(0, 2),
           ),
@@ -859,7 +850,7 @@ class _ReporteCursoScreenState extends State<ReporteCursoScreen> {
               Container(
                 padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
                 decoration: BoxDecoration(
-                  color: colorEstado.withOpacity(0.12),
+                  color: colorEstado.withValues(alpha: 0.12),
                   borderRadius: BorderRadius.circular(12),
                 ),
                 child: Row(

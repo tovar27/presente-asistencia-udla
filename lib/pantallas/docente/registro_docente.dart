@@ -1,5 +1,4 @@
 import 'package:flutter/material.dart';
-import 'package:firebase_auth/firebase_auth.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 
 import 'registro_docente_paso2.dart';
@@ -16,7 +15,7 @@ class _EstadoRegistroDocente extends State<RegistroDocente> {
   static const Color _colorFondoCampo = Color(0xFFF4F6F9);
   static const Color _colorError = Color(0xFFB3261E); // Rojo para errores
 
-  // Controladores de texto (sin código de empleado, según el mockup)
+  // Controladores de texto (sin código de empleado)
   final TextEditingController _controladorNombre = TextEditingController();
   final TextEditingController _controladorCorreo = TextEditingController();
   final TextEditingController _controladorDocumento = TextEditingController();
@@ -25,7 +24,7 @@ class _EstadoRegistroDocente extends State<RegistroDocente> {
   final TextEditingController _controladorConfirmarClave =
       TextEditingController();
 
-  // Nodos de enfoque
+  // Nodos de enfoque (Para hacer scroll automático al error)
   final FocusNode _focoNombre = FocusNode();
   final FocusNode _focoCorreo = FocusNode();
   final FocusNode _focoDepartamento = FocusNode();
@@ -34,7 +33,7 @@ class _EstadoRegistroDocente extends State<RegistroDocente> {
   final FocusNode _focoClave = FocusNode();
   final FocusNode _focoConfirmarClave = FocusNode();
 
-  // Mensajes de error
+  // Mensajes de error individuales
   String? _errorNombre;
   String? _errorCorreo;
   String? _errorDepartamento;
@@ -49,7 +48,6 @@ class _EstadoRegistroDocente extends State<RegistroDocente> {
   bool _ocultarClave = true;
   bool _ocultarConfirmarClave = true;
   bool _terminosAceptados = false;
-  bool _cargando = false;
 
   final List<String> _departamentos = [
     'Ciencias Básicas e Ingeniería',
@@ -92,8 +90,8 @@ class _EstadoRegistroDocente extends State<RegistroDocente> {
     super.dispose();
   }
 
-  // --- LÓGICA DE FIREBASE Y REGISTRO ---
-  Future<void> _registrarDocente() async {
+  // --- LÓGICA DE VALIDACIÓN CON SCROLL ---
+  void _continuarPasoOTP() {
     setState(() {
       _errorNombre = _controladorNombre.text.trim().isEmpty
           ? 'Requerido'
@@ -150,58 +148,26 @@ class _EstadoRegistroDocente extends State<RegistroDocente> {
       return;
     }
 
-    setState(() => _cargando = true);
+    final datosUsuario = {
+      'nombre': _controladorNombre.text.trim(),
+      'correo': _controladorCorreo.text.trim().toLowerCase(),
+      'rol': 'docente',
+      'departamento': _departamentoSeleccionado,
+      'tipo_documento': _tipoDocumentoSeleccionado,
+      'documento': _controladorDocumento.text.trim(),
+      'telefono': 'co +57 ${_controladorTelefono.text.trim()}',
+      'fecha_registro': FieldValue.serverTimestamp(),
+    };
 
-    try {
-      // 1. Crear cuenta en Firebase Auth
-      UserCredential credencial = await FirebaseAuth.instance
-          .createUserWithEmailAndPassword(
-            email: _controladorCorreo.text.trim().toLowerCase(),
-            password: _controladorClave.text,
-          );
-
-      // 2. Guardar estructura exacta en Firestore
-      await FirebaseFirestore.instance
-          .collection('usuarios')
-          .doc(credencial.user!.uid)
-          .set({
-            'nombre': _controladorNombre.text.trim(),
-            'correo': _controladorCorreo.text.trim().toLowerCase(),
-            'rol': 'docente', // CRÍTICO: Para que tu Login lo reconozca
-            'departamento': _departamentoSeleccionado,
-            'tipo_documento': _tipoDocumentoSeleccionado,
-            'documento': _controladorDocumento.text.trim(),
-            'telefono': 'co +57 ${_controladorTelefono.text.trim()}',
-            'fecha_registro': FieldValue.serverTimestamp(),
-            'estado': 'pendiente', // Añadido estado
-          });
-
-      // 3. Enviar enlace de verificación de Firebase
-      await credencial.user!.sendEmailVerification();
-
-      if (!mounted) return;
-
-      // 4. Navegar al Paso 2 pasando solo el correo
-      Navigator.pushReplacement(
-        context,
-        MaterialPageRoute(
-          builder: (context) => RegistroDocentePaso2(
-            correo: _controladorCorreo.text.trim().toLowerCase(),
-          ),
+    Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (context) => RegistroDocentePaso2(
+          datosUsuario: datosUsuario,
+          clave: _controladorClave.text,
         ),
-      );
-    } on FirebaseAuthException catch (e) {
-      String mensaje = 'Error al registrarse';
-      if (e.code == 'email-already-in-use')
-        mensaje = 'Este correo ya está registrado.';
-      if (e.code == 'invalid-email') mensaje = 'Correo inválido.';
-
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(mensaje), backgroundColor: _colorError),
-      );
-    } finally {
-      if (mounted) setState(() => _cargando = false);
-    }
+      ),
+    );
   }
 
   @override
@@ -509,7 +475,7 @@ class _EstadoRegistroDocente extends State<RegistroDocente> {
       width: double.infinity,
       height: 54,
       child: ElevatedButton(
-        onPressed: _cargando ? null : _registrarDocente,
+        onPressed: _continuarPasoOTP,
         style: ElevatedButton.styleFrom(
           backgroundColor: _colorDocente,
           foregroundColor: Colors.white,
@@ -518,26 +484,17 @@ class _EstadoRegistroDocente extends State<RegistroDocente> {
             borderRadius: BorderRadius.circular(14),
           ),
         ),
-        child: _cargando
-            ? const SizedBox(
-                width: 24,
-                height: 24,
-                child: CircularProgressIndicator(
-                  color: Colors.white,
-                  strokeWidth: 2,
-                ),
-              )
-            : const Row(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  Text(
-                    'Crear Cuenta y Continuar',
-                    style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
-                  ),
-                  SizedBox(width: 8),
-                  Icon(Icons.arrow_forward, size: 20),
-                ],
-              ),
+        child: const Row(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            Text(
+              'Continuar al Paso 2',
+              style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+            ),
+            SizedBox(width: 8),
+            Icon(Icons.arrow_forward, size: 20),
+          ],
+        ),
       ),
     );
   }
@@ -610,9 +567,8 @@ class _EstadoRegistroDocente extends State<RegistroDocente> {
     IconData icono,
     TextEditingController controlador,
     FocusNode foco,
-    String? error, {
-    TextInputType tipoTeclado = TextInputType.text,
-  }) {
+    String? error,
+  ) {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -628,15 +584,9 @@ class _EstadoRegistroDocente extends State<RegistroDocente> {
         TextField(
           controller: controlador,
           focusNode: foco,
-          keyboardType: tipoTeclado,
+          keyboardType: TextInputType.text,
           onChanged: (_) {
-            if (error != null) {
-              setState(() {
-                _errorNombre = null;
-                _errorDocumento = null;
-                _errorTelefono = null;
-              });
-            }
+            if (error != null) setState(() => _errorNombre = null);
           },
           decoration: InputDecoration(
             errorText: error,
@@ -782,7 +732,7 @@ class _EstadoRegistroDocente extends State<RegistroDocente> {
               borderSide: const BorderSide(color: _colorError, width: 2),
             ),
           ),
-          value: _departamentoSeleccionado,
+          initialValue: _departamentoSeleccionado,
           items: _departamentos
               .map(
                 (d) => DropdownMenuItem(

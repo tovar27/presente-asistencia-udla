@@ -49,11 +49,13 @@ class _PerfilDocenteScreenState extends State<PerfilDocenteScreen> {
   Future<void> _cargarDatosDocenteDesdeFirestore() async {
     try {
       if (_usuarioActual != null) {
-        // 1. Obtener datos del perfil del usuario (Esto ya funcionaba bien)
+        // 1. Obtener datos del perfil del usuario
         final docSnapshot = await FirebaseFirestore.instance
             .collection('usuarios')
             .doc(_usuarioActual.uid)
             .get();
+
+        if (!mounted) return;
 
         if (docSnapshot.exists && docSnapshot.data() != null) {
           final data = docSnapshot.data()!;
@@ -70,9 +72,8 @@ class _PerfilDocenteScreenState extends State<PerfilDocenteScreen> {
         // 2. Obtener estadísticas (cursos, estudiantes, horas)
         int cursosCount = 0;
         int estudiantesCount = 0;
-        int horasCount = 0; // Nueva variable para sumar las horas reales
+        int horasCount = 0;
 
-        // Consultar la colección 'cursos' filtrando por 'docenteUid'
         final cursosSnapshot = await FirebaseFirestore.instance
             .collection('cursos')
             .where('docenteUid', isEqualTo: _usuarioActual.uid)
@@ -80,28 +81,25 @@ class _PerfilDocenteScreenState extends State<PerfilDocenteScreen> {
 
         cursosCount = cursosSnapshot.docs.length;
 
-        // Recorrer cada curso para sumar estudiantes y horas
         for (var cursoDoc in cursosSnapshot.docs) {
-          // A) Sumar los estudiantes consultando la subcolección 'estudiantes'
           final estudiantesSnapshot = await cursoDoc.reference
               .collection('estudiantes')
               .get();
 
           estudiantesCount += estudiantesSnapshot.docs.length;
 
-          // B) Calcular horas: contar cuántos días a la semana tiene el curso y multiplicar por 2 horas
           final data = cursoDoc.data();
           if (data.containsKey('diasSemana') && data['diasSemana'] is List) {
             int diasClase = (data['diasSemana'] as List).length;
-            horasCount += (diasClase * 2); // 2 horas por cada día de clase
+            horasCount += (diasClase * 2);
           }
         }
 
-        // Actualizar el estado general al finalizar todas las consultas
+        if (!mounted) return;
         setState(() {
           _cantidadCursos = cursosCount;
           _totalEstudiantes = estudiantesCount;
-          _horasSemanales = horasCount; // Suma dinámica real
+          _horasSemanales = horasCount;
           _cargandoDatos = false;
         });
 
@@ -111,7 +109,7 @@ class _PerfilDocenteScreenState extends State<PerfilDocenteScreen> {
       debugPrint("Error cargando perfil: $e");
     }
 
-    // Valores por defecto si la lectura falla o aún no existe el documento
+    if (!mounted) return;
     setState(() {
       _nombreDocente = _usuarioActual?.displayName ?? 'Docente Uniamazonia';
       _correoDocente = _usuarioActual?.email ?? '';
@@ -174,16 +172,13 @@ class _PerfilDocenteScreenState extends State<PerfilDocenteScreen> {
           ),
         ],
       ),
-      actions: [
+      actions: const [
         Padding(
-          padding: const EdgeInsets.only(right: 16.0),
+          padding: EdgeInsets.only(right: 16.0),
           child: CircleAvatar(
-            backgroundColor: Colors
-                .transparent, // Fondo transparente para que el logo resalte
-            radius: 18, // Un poco más grande para que se vea mejor
-            backgroundImage: const AssetImage(
-              'recursos/imagenes/logo_presente.png',
-            ), // Cámbialo a 'assets/images/logo.png' si lo tienes en otra subcarpeta
+            backgroundColor: Colors.transparent,
+            radius: 18,
+            backgroundImage: AssetImage('recursos/imagenes/logo_presente.png'),
           ),
         ),
       ],
@@ -206,8 +201,7 @@ class _PerfilDocenteScreenState extends State<PerfilDocenteScreen> {
                 height: 80,
                 decoration: BoxDecoration(
                   color: Colors.grey.shade300,
-                  shape: BoxShape
-                      .circle, // Esto garantiza que sea perfectamente redondo
+                  shape: BoxShape.circle,
                 ),
                 child: const Center(
                   child: Icon(Icons.person, size: 45, color: Colors.black26),
@@ -243,7 +237,7 @@ class _PerfilDocenteScreenState extends State<PerfilDocenteScreen> {
           Container(
             padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
             decoration: BoxDecoration(
-              color: Colors.white.withOpacity(0.2),
+              color: Colors.white.withValues(alpha: 0.2),
               borderRadius: BorderRadius.circular(20),
             ),
             child: const Row(
@@ -267,7 +261,7 @@ class _PerfilDocenteScreenState extends State<PerfilDocenteScreen> {
             '$_departamento • Facultad de Ingeniería',
             textAlign: TextAlign.center,
             style: TextStyle(
-              color: Colors.white.withOpacity(0.8),
+              color: Colors.white.withValues(alpha: 0.8),
               fontSize: 11,
               height: 1.4,
             ),
@@ -276,7 +270,7 @@ class _PerfilDocenteScreenState extends State<PerfilDocenteScreen> {
           Container(
             padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
             decoration: BoxDecoration(
-              color: Colors.white.withOpacity(0.1),
+              color: Colors.white.withValues(alpha: 0.1),
               borderRadius: BorderRadius.circular(20),
             ),
             child: Row(
@@ -284,14 +278,14 @@ class _PerfilDocenteScreenState extends State<PerfilDocenteScreen> {
               children: [
                 Icon(
                   Icons.school_outlined,
-                  color: Colors.white.withOpacity(0.9),
+                  color: Colors.white.withValues(alpha: 0.9),
                   size: 14,
                 ),
                 const SizedBox(width: 6),
                 Text(
                   _correoDocente,
                   style: TextStyle(
-                    color: Colors.white.withOpacity(0.9),
+                    color: Colors.white.withValues(alpha: 0.9),
                     fontSize: 12,
                   ),
                 ),
@@ -311,7 +305,7 @@ class _PerfilDocenteScreenState extends State<PerfilDocenteScreen> {
         Expanded(
           child: _cuadroEstadistica(
             Icons.menu_book,
-            '$_cantidadCursos', // Variable en lugar del dato quemado
+            '$_cantidadCursos',
             'Cursos Activos',
             'Grupo A, B y C',
           ),
@@ -320,7 +314,7 @@ class _PerfilDocenteScreenState extends State<PerfilDocenteScreen> {
         Expanded(
           child: _cuadroEstadistica(
             Icons.people_alt_outlined,
-            '$_totalEstudiantes', // Variable en lugar del dato quemado
+            '$_totalEstudiantes',
             'Estudiantes',
             'A cargo este\nciclo',
           ),
@@ -329,7 +323,7 @@ class _PerfilDocenteScreenState extends State<PerfilDocenteScreen> {
         Expanded(
           child: _cuadroEstadistica(
             Icons.access_time,
-            '${_horasSemanales}h', // Variable en lugar del dato quemado
+            '${_horasSemanales}h',
             'Horas / Sem.',
             'Cátedra\ndirecta',
           ),
@@ -579,7 +573,7 @@ class _PerfilDocenteScreenState extends State<PerfilDocenteScreen> {
             ],
           ),
         ),
-        if (trailing != null) trailing,
+        ?trailing,
       ],
     );
   }
@@ -667,7 +661,7 @@ class _PerfilDocenteScreenState extends State<PerfilDocenteScreen> {
               ),
               Switch(
                 value: _alertasClase,
-                activeColor: Colors.white,
+                activeThumbColor: Colors.white,
                 activeTrackColor: _colorPrimario,
                 onChanged: (val) => setState(() => _alertasClase = val),
               ),
@@ -703,7 +697,7 @@ class _PerfilDocenteScreenState extends State<PerfilDocenteScreen> {
               ),
               Switch(
                 value: _recordatorioJustificaciones,
-                activeColor: Colors.white,
+                activeThumbColor: Colors.white,
                 activeTrackColor: _colorPrimario,
                 onChanged: (val) =>
                     setState(() => _recordatorioJustificaciones = val),
@@ -720,7 +714,26 @@ class _PerfilDocenteScreenState extends State<PerfilDocenteScreen> {
       width: double.infinity,
       height: 54,
       child: ElevatedButton.icon(
-        onPressed: _confirmarCerrarSesion,
+        onPressed: () async {
+          showDialog(
+            context: context,
+            barrierDismissible: false,
+            builder: (context) => const Center(
+              child: CircularProgressIndicator(color: Color(0xFF00382A)),
+            ),
+          );
+
+          await FirebaseAuth.instance.signOut();
+
+          if (context.mounted) {
+            Navigator.of(context).pushAndRemoveUntil(
+              MaterialPageRoute(
+                builder: (context) => const PantallaInicioSesion(),
+              ),
+              (route) => false,
+            );
+          }
+        },
         icon: const Icon(Icons.logout, color: Colors.white),
         label: const Text(
           'Cerrar Sesión Segura',
@@ -749,62 +762,5 @@ class _PerfilDocenteScreenState extends State<PerfilDocenteScreen> {
         style: TextStyle(fontSize: 10, color: Colors.black45, height: 1.5),
       ),
     );
-  }
-
-  Future<void> _confirmarCerrarSesion() async {
-    final bool? confirmar = await showDialog<bool>(
-      context: context,
-      builder: (dialogContext) => AlertDialog(
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-        title: const Text(
-          'Cerrar sesión',
-          style: TextStyle(fontSize: 17, fontWeight: FontWeight.bold),
-        ),
-        content: const Text(
-          '¿Estás seguro de que deseas salir de tu cuenta institucional?',
-          style: TextStyle(fontSize: 13, color: Colors.black87),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(dialogContext, false),
-            child: const Text(
-              'Cancelar',
-              style: TextStyle(color: Colors.black54),
-            ),
-          ),
-          ElevatedButton(
-            onPressed: () => Navigator.pop(dialogContext, true),
-            style: ElevatedButton.styleFrom(
-              backgroundColor: _colorPrimario,
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(10),
-              ),
-            ),
-            child: const Text(
-              'Cerrar sesión',
-              style: TextStyle(color: Colors.white),
-            ),
-          ),
-        ],
-      ),
-    );
-
-    if (confirmar == true) {
-      if (!mounted) return;
-      showDialog(
-        context: context,
-        barrierDismissible: false,
-        builder: (_) =>
-            Center(child: CircularProgressIndicator(color: _colorPrimario)),
-      );
-
-      await FirebaseAuth.instance.signOut();
-
-      if (!mounted) return;
-      Navigator.of(context).pushAndRemoveUntil(
-        MaterialPageRoute(builder: (_) => const PantallaInicioSesion()),
-        (route) => false,
-      );
-    }
   }
 }

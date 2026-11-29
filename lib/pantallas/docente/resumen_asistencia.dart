@@ -117,7 +117,7 @@ class _ResumenAsistenciaScreenState extends State<ResumenAsistenciaScreen> {
       child: Column(
         children: [
           CircleAvatar(
-            backgroundColor: color.withOpacity(0.2),
+            backgroundColor: color.withValues(alpha: 30),
             child: Icon(icono, color: color),
           ),
           const SizedBox(height: 8),
@@ -429,17 +429,21 @@ class _ResumenAsistenciaScreenState extends State<ResumenAsistenciaScreen> {
                                       _estadoAsistencia[est['id_firebase']] ??
                                       'Pendiente';
                                   if (_filtroActual == 'Presentes' &&
-                                      estado == 'Presente')
+                                      estado == 'Presente') {
                                     return true;
+                                  }
                                   if (_filtroActual == 'Ausentes' &&
-                                      estado == 'Ausente')
+                                      estado == 'Ausente') {
                                     return true;
+                                  }
                                   if (_filtroActual == 'Tardes' &&
-                                      estado == 'Tarde')
+                                      estado == 'Tarde') {
                                     return true;
+                                  }
                                   if (_filtroActual == 'Pendientes' &&
-                                      estado == 'Pendiente')
+                                      estado == 'Pendiente') {
                                     return true;
+                                  }
                                   return false;
                                 }).toList();
 
@@ -672,7 +676,7 @@ class _ResumenAsistenciaScreenState extends State<ResumenAsistenciaScreen> {
                     color: Colors.white,
                     boxShadow: [
                       BoxShadow(
-                        color: Colors.black.withOpacity(0.05),
+                        color: Colors.black.withValues(alpha: 0.1),
                         blurRadius: 10,
                         offset: const Offset(0, -5),
                       ),

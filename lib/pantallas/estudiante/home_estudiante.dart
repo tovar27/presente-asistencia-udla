@@ -1047,7 +1047,7 @@ class _EstadoHomeEstudiante extends State<HomeEstudiante> {
       shrinkWrap: true,
       physics: const NeverScrollableScrollPhysics(),
       itemCount: inscripciones.length,
-      separatorBuilder: (_, __) => const SizedBox(height: 16),
+      separatorBuilder: (_, _) => const SizedBox(height: 16),
       itemBuilder: (context, index) {
         final DocumentReference? refCurso =
             inscripciones[index].reference.parent.parent;

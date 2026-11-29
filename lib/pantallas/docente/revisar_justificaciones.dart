@@ -4,6 +4,8 @@ import 'package:flutter/material.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 
+typedef JsonMap = Map<String, dynamic>;
+
 class RevisarJustificacionesScreen extends StatefulWidget {
   final String cursoId;
   final String nombreAsignatura;
@@ -24,7 +26,7 @@ class RevisarJustificacionesScreen extends StatefulWidget {
 class _RevisarJustificacionesScreenState
     extends State<RevisarJustificacionesScreen> {
   final TextEditingController _controladorBusqueda = TextEditingController();
-  final Map _controladoresComentario = {};
+  final Map<String, TextEditingController> _controladoresComentario = {};
 
   String _textoBusqueda = "";
   String _filtroActual = "Pendientes";
@@ -33,13 +35,14 @@ class _RevisarJustificacionesScreenState
   final Color _colorFondo = const Color(0xFFF9F9FF);
   final Color _colorTarjetaClara = const Color(0xFFEEF0FF);
 
-  StreamSubscription? _subSesiones;
-  final Map _subsJustificaciones = {};
-  final Map _datosSesiones = {};
-  final Map _justificacionesPorSesion = {};
+  StreamSubscription<QuerySnapshot<JsonMap>>? _subSesiones;
+  final Map<String, StreamSubscription<QuerySnapshot<JsonMap>>>
+  _subsJustificaciones = {};
+  final Map<String, JsonMap> _datosSesiones = {};
+  final Map<String, List<JsonMap>> _justificacionesPorSesion = {};
 
   bool _cargando = true;
-  final Set _procesandoIds = {};
+  final Set<String> _procesandoIds = {};
 
   @override
   void initState() {
@@ -51,11 +54,11 @@ class _RevisarJustificacionesScreenState
   void dispose() {
     _controladorBusqueda.dispose();
     for (final controller in _controladoresComentario.values) {
-      (controller as TextEditingController).dispose();
+      controller.dispose();
     }
     _subSesiones?.cancel();
     for (final sub in _subsJustificaciones.values) {
-      (sub as StreamSubscription).cancel();
+      sub.cancel();
     }
     super.dispose();
   }
@@ -74,18 +77,15 @@ class _RevisarJustificacionesScreenState
         .snapshots()
         .listen(
           (sesionesSnap) {
-            final Set sesionesActivasIds = sesionesSnap.docs
+            final Set<String> sesionesActivasIds = sesionesSnap.docs
                 .map((d) => d.id)
                 .toSet();
 
-            // Cancelar listeners de sesiones eliminadas
-            final List idsAEliminar = _subsJustificaciones.keys
+            final List<String> idsAEliminar = _subsJustificaciones.keys
                 .where((id) => !sesionesActivasIds.contains(id))
-                .map((id) => id.toString())
                 .toList();
-            for (final itemId in idsAEliminar) {
-              final String id = itemId.toString();
-              (_subsJustificaciones[id] as StreamSubscription?)?.cancel();
+            for (final String id in idsAEliminar) {
+              _subsJustificaciones[id]?.cancel();
               _subsJustificaciones.remove(id);
               _datosSesiones.remove(id);
               _justificacionesPorSesion.remove(id);
@@ -98,15 +98,14 @@ class _RevisarJustificacionesScreenState
 
             for (final sesionDoc in sesionesSnap.docs) {
               final String sesionId = sesionDoc.id;
-              _datosSesiones[sesionId] =
-                  sesionDoc.data() as Map<String, dynamic>;
+              _datosSesiones[sesionId] = sesionDoc.data();
 
               if (!_subsJustificaciones.containsKey(sesionId)) {
                 _subsJustificaciones[sesionId] = sesionDoc.reference
                     .collection('justificaciones')
                     .snapshots()
                     .listen((justSnap) {
-                      final List listaSesion = justSnap.docs
+                      final List<JsonMap> listaSesion = justSnap.docs
                           .map((doc) => _mapearJustificacion(sesionId, doc))
                           .toList();
 
@@ -132,13 +131,12 @@ class _RevisarJustificacionesScreenState
         );
   }
 
-  Map<String, dynamic> _mapearJustificacion(
+  JsonMap _mapearJustificacion(
     String sesionId,
-    QueryDocumentSnapshot doc,
+    QueryDocumentSnapshot<JsonMap> doc,
   ) {
-    final Map<String, dynamic> data = doc.data() as Map<String, dynamic>;
-    final Map<String, dynamic> sesionData =
-        (_datosSesiones[sesionId] as Map<String, dynamic>?) ?? {};
+    final JsonMap data = doc.data();
+    final JsonMap sesionData = _datosSesiones[sesionId] ?? {};
 
     final String nombre =
         (data['nombre'] ?? data['nombreEstudiante'] ?? 'Estudiante')
@@ -218,7 +216,7 @@ class _RevisarJustificacionesScreenState
   }
 
   String _formatearFechaCorta(DateTime fecha) {
-    const List meses = [
+    const List<String> meses = [
       'Ene',
       'Feb',
       'Mar',
@@ -245,45 +243,35 @@ class _RevisarJustificacionesScreenState
   }
 
   String _obtenerIniciales(String nombre) {
-    final List partes = nombre
+    final List<String> partes = nombre
         .trim()
         .split(RegExp(r'\s+'))
         .where((p) => p.isNotEmpty)
         .toList();
     if (partes.isEmpty) return 'ES';
-    if (partes.length == 1) return partes.first.toString()[0].toUpperCase();
-    return '${partes[0].toString()[0]}${partes[1].toString()[0]}'.toUpperCase();
+    if (partes.length == 1) return partes.first[0].toUpperCase();
+    return '${partes[0][0]}${partes[1][0]}'.toUpperCase();
   }
 
-  List get _todasLasJustificaciones {
-    final List lista = [];
+  List<JsonMap> get _todasLasJustificaciones {
+    final List<JsonMap> lista = [];
     for (final item in _justificacionesPorSesion.values) {
-      if (item is List) {
-        for (final j in item) {
-          if (j is Map<String, dynamic>) {
-            lista.add(j);
-          }
-        }
-      }
+      lista.addAll(item);
     }
     lista.sort((a, b) {
-      final Map<String, dynamic> mapA = a as Map<String, dynamic>;
-      final Map<String, dynamic> mapB = b as Map<String, dynamic>;
-      return (mapB['ordenTimestamp'] as int).compareTo(
-        mapA['ordenTimestamp'] as int,
-      );
+      return (b['ordenTimestamp'] as int).compareTo(a['ordenTimestamp'] as int);
     });
     return lista;
   }
 
   TextEditingController _obtenerControladorComentario(String claveUnica) {
-    if (!_controladoresComentario.containsKey(claveUnica)) {
-      _controladoresComentario[claveUnica] = TextEditingController();
-    }
-    return _controladoresComentario[claveUnica] as TextEditingController;
+    return _controladoresComentario.putIfAbsent(
+      claveUnica,
+      () => TextEditingController(),
+    );
   }
 
-  Future _procesarJustificacion(Map<String, dynamic> just, bool aprobar) async {
+  Future<void> _procesarJustificacion(JsonMap just, bool aprobar) async {
     final String claveUnica = just['claveUnica'] as String;
     if (_procesandoIds.contains(claveUnica)) return;
 
@@ -296,17 +284,16 @@ class _RevisarJustificacionesScreenState
       final String comentario = _obtenerControladorComentario(claveUnica).text
           .trim();
 
-      final DocumentReference sesionRef = firestore
+      final DocumentReference<JsonMap> sesionRef = firestore
           .collection('cursos')
           .doc(widget.cursoId)
           .collection('sesiones')
           .doc(sesionId);
 
-      final DocumentReference justRef = sesionRef
+      final DocumentReference<JsonMap> justRef = sesionRef
           .collection('justificaciones')
           .doc(justificacionId);
 
-      // 1. Actualizar estado y comentario de la justificación
       await justRef.update({
         'estado': aprobar ? 'aprobada' : 'rechazada',
         'comentarioDocente': comentario,
@@ -314,13 +301,12 @@ class _RevisarJustificacionesScreenState
         'docenteRevisorUid': FirebaseAuth.instance.currentUser?.uid,
       });
 
-      // 2. Si se aprueba, actualizar asistencia a 'justificada'
       if (aprobar) {
         final String docJustNorm = _normalizarId(just['documento']);
         final String uidJustNorm = _normalizarId(just['uidEstudiante']);
         final String idJustNorm = _normalizarId(justificacionId);
 
-        final Set candidatosId = {};
+        final Set<String> candidatosId = {};
         for (final posible in [
           justificacionId.trim(),
           idJustNorm,
@@ -330,15 +316,14 @@ class _RevisarJustificacionesScreenState
           if (posible.isNotEmpty) candidatosId.add(posible);
         }
 
-        final QuerySnapshot estudiantesCurso = await firestore
+        final QuerySnapshot<JsonMap> estudiantesCurso = await firestore
             .collection('cursos')
             .doc(widget.cursoId)
             .collection('estudiantes')
             .get();
 
         for (final estDoc in estudiantesCurso.docs) {
-          final Map<String, dynamic> estData =
-              estDoc.data() as Map<String, dynamic>;
+          final JsonMap estData = estDoc.data();
           final String docIdNorm = _normalizarId(estDoc.id);
           final String docEst = _normalizarId(estData['documento']);
           final String codEst = _normalizarId(estData['codigo']);
@@ -358,12 +343,11 @@ class _RevisarJustificacionesScreenState
         }
 
         bool encontroDocAsistencia = false;
-        for (final itemId in candidatosId) {
-          final String id = itemId.toString();
-          final DocumentReference asistRef = sesionRef
+        for (final String id in candidatosId) {
+          final DocumentReference<JsonMap> asistRef = sesionRef
               .collection('asistencias')
               .doc(id);
-          final DocumentSnapshot asistSnap = await asistRef.get();
+          final DocumentSnapshot<JsonMap> asistSnap = await asistRef.get();
           if (asistSnap.exists) {
             await asistRef.set({
               'estado': 'justificada',
@@ -392,17 +376,15 @@ class _RevisarJustificacionesScreenState
           }, SetOptions(merge: true));
         }
 
-        final DocumentSnapshot sesionSnap = await sesionRef.get();
-        if (sesionSnap.exists) {
-          final Map<String, dynamic> sData =
-              sesionSnap.data() as Map<String, dynamic>;
-          final Map<String, dynamic> registros = Map<String, dynamic>.from(
+        final DocumentSnapshot<JsonMap> sesionSnap = await sesionRef.get();
+        if (sesionSnap.exists && sesionSnap.data() != null) {
+          final JsonMap sData = sesionSnap.data()!;
+          final JsonMap registros = JsonMap.from(
             sData['registrosAsistencia'] ?? {},
           );
 
           bool actualizoMapa = false;
-          for (final itemId in candidatosId) {
-            final String id = itemId.toString();
+          for (final String id in candidatosId) {
             if (registros.containsKey(id)) {
               registros[id] = 'Justificada';
               actualizoMapa = true;
@@ -449,10 +431,9 @@ class _RevisarJustificacionesScreenState
 
   @override
   Widget build(BuildContext context) {
-    final List todas = _todasLasJustificaciones;
+    final List<JsonMap> todas = _todasLasJustificaciones;
 
-    final List justificacionesFiltradas = todas.where((item) {
-      final Map<String, dynamic> just = item as Map<String, dynamic>;
+    final List<JsonMap> justificacionesFiltradas = todas.where((JsonMap just) {
       final String busqueda = _textoBusqueda.toLowerCase();
       final bool coincideBusqueda =
           just['nombre'].toString().toLowerCase().contains(busqueda) ||
@@ -468,13 +449,11 @@ class _RevisarJustificacionesScreenState
     }).toList();
 
     final int pendientes = todas
-        .where((j) => (j as Map<String, dynamic>)['estado'] == 'Pendiente')
+        .where((j) => j['estado'] == 'Pendiente')
         .length;
-    final int aprobadas = todas
-        .where((j) => (j as Map<String, dynamic>)['estado'] == 'Aprobada')
-        .length;
+    final int aprobadas = todas.where((j) => j['estado'] == 'Aprobada').length;
     final int rechazadas = todas
-        .where((j) => (j as Map<String, dynamic>)['estado'] == 'Rechazada')
+        .where((j) => j['estado'] == 'Rechazada')
         .length;
 
     return Scaffold(
@@ -508,9 +487,7 @@ class _RevisarJustificacionesScreenState
                   )
                 else
                   ...justificacionesFiltradas.map(
-                    (just) => _construirTarjetaJustificacion(
-                      just as Map<String, dynamic>,
-                    ),
+                    (just) => _construirTarjetaJustificacion(just),
                   ),
                 const SizedBox(height: 16),
                 _construirBannerReglamento(),
@@ -567,7 +544,7 @@ class _RevisarJustificacionesScreenState
       decoration: BoxDecoration(
         color: Colors.white,
         borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: Colors.black.withOpacity(0.05)),
+        border: Border.all(color: Colors.black.withValues(alpha: 0.05)),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -730,12 +707,16 @@ class _RevisarJustificacionesScreenState
   }
 
   Widget _construirFiltros() {
-    const List opciones = ['Todos', 'Pendientes', 'Aprobadas', 'Rechazadas'];
+    const List<String> opciones = [
+      'Todos',
+      'Pendientes',
+      'Aprobadas',
+      'Rechazadas',
+    ];
     return SingleChildScrollView(
       scrollDirection: Axis.horizontal,
       child: Row(
-        children: opciones.map((itemOpcion) {
-          final String opcion = itemOpcion.toString();
+        children: opciones.map((String opcion) {
           final bool activo = _filtroActual == opcion;
           return Padding(
             padding: const EdgeInsets.only(right: 8.0),
@@ -769,7 +750,7 @@ class _RevisarJustificacionesScreenState
     );
   }
 
-  Widget _construirTarjetaJustificacion(Map<String, dynamic> just) {
+  Widget _construirTarjetaJustificacion(JsonMap just) {
     final String claveUnica = just['claveUnica'] as String;
     final bool esPendiente = just['estado'] == 'Pendiente';
     final bool estaProcesando = _procesandoIds.contains(claveUnica);
@@ -784,7 +765,7 @@ class _RevisarJustificacionesScreenState
         borderRadius: BorderRadius.circular(20),
         boxShadow: [
           BoxShadow(
-            color: Colors.black.withOpacity(0.03),
+            color: Colors.black.withValues(alpha: 0.03),
             blurRadius: 10,
             offset: const Offset(0, 4),
           ),

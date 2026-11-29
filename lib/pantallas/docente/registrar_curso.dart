@@ -79,6 +79,14 @@ class _EstadoRegistrarCurso extends State<RegistrarCurso> {
     _cargarAsignaturasRecientes();
   }
 
+  @override
+  void dispose() {
+    _controladorNombre.dispose();
+    _controladorCodigo.dispose();
+    _controladorGrupo.dispose();
+    super.dispose();
+  }
+
   // Cargar asignaturas creadas previamente por este docente en Firestore
   Future<void> _cargarAsignaturasRecientes() async {
     final usuario = FirebaseAuth.instance.currentUser;
@@ -639,7 +647,7 @@ class _EstadoRegistrarCurso extends State<RegistrarCurso> {
           const SizedBox(height: 6),
           DropdownButtonFormField<String>(
             isExpanded: true,
-            value: _bloqueSeleccionado,
+            initialValue: _bloqueSeleccionado,
             decoration: InputDecoration(
               filled: true,
               fillColor: const Color(0xFFF4F6F9),
@@ -675,7 +683,7 @@ class _EstadoRegistrarCurso extends State<RegistrarCurso> {
           const SizedBox(height: 6),
           DropdownButtonFormField<String>(
             isExpanded: true,
-            value: _salonSeleccionado,
+            initialValue: _salonSeleccionado,
             decoration: InputDecoration(
               filled: true,
               fillColor: const Color(0xFFF4F6F9),
@@ -724,15 +732,15 @@ class _EstadoRegistrarCurso extends State<RegistrarCurso> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Row(
+          const Row(
             children: [
-              const Icon(
+              Icon(
                 Icons.calendar_month_outlined,
                 size: 18,
                 color: Color(0xFF00382A),
               ),
-              const SizedBox(width: 8),
-              const Expanded(
+              SizedBox(width: 8),
+              Expanded(
                 child: Text(
                   'Frecuencia y Horario Semanal',
                   style: TextStyle(
@@ -743,8 +751,8 @@ class _EstadoRegistrarCurso extends State<RegistrarCurso> {
                   overflow: TextOverflow.ellipsis,
                 ),
               ),
-              const SizedBox(width: 4),
-              const Text(
+              SizedBox(width: 4),
+              Text(
                 '2 hrs / sesión',
                 style: TextStyle(
                   fontSize: 11,
@@ -807,7 +815,7 @@ class _EstadoRegistrarCurso extends State<RegistrarCurso> {
           const SizedBox(height: 6),
           DropdownButtonFormField<String>(
             isExpanded: true,
-            value: _horarioSeleccionado,
+            initialValue: _horarioSeleccionado,
             decoration: InputDecoration(
               filled: true,
               fillColor: const Color(0xFFF4F6F9),
@@ -851,7 +859,7 @@ class _EstadoRegistrarCurso extends State<RegistrarCurso> {
         ],
       ),
       child: SwitchListTile(
-        activeColor: _colorTema,
+        activeThumbColor: _colorTema,
         contentPadding: EdgeInsets.zero,
         secondary: Container(
           padding: const EdgeInsets.all(8),

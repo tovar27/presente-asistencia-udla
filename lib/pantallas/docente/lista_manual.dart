@@ -448,8 +448,7 @@ class _ListaManualState extends State<ListaManual> {
                                   nombreAsignatura: widget.nombreAsignatura,
                                   salon: widget.salon,
                                   sesionId: widget.sesionId,
-                                  estudiantes: _estudiantesReales
-                                      .cast<Map<String, dynamic>>(),
+                                  estudiantes: List.from(_estudiantesReales),
                                   registroPrevio: _registroAsistencia,
                                 ),
                               ),
