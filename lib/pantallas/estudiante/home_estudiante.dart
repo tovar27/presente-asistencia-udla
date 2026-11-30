@@ -603,25 +603,31 @@ class _EstadoHomeEstudiante extends State<HomeEstudiante> {
             return StreamBuilder<QuerySnapshot>(
               stream: refCurso
                   .collection('sesiones')
-                  .where('estado', whereIn: ['activa', 'abierta'])
+                  .where('estado', whereIn: ['activa', 'abierta', 'pausado'])
                   .limit(1)
                   .snapshots(),
               builder: (context, sesionSnap) {
                 final bool enHorario = _estaEnHorarioDeClase(datosCurso);
-                final bool registroAbierto =
+                final bool sesionExiste =
                     sesionSnap.hasData && sesionSnap.data!.docs.isNotEmpty;
 
-                if (!enHorario && !registroAbierto) {
+                if (!enHorario && !sesionExiste) {
                   return const SizedBox.shrink();
                 }
 
-                final DocumentSnapshot? docSesion = registroAbierto
+                final DocumentSnapshot? docSesion = sesionExiste
                     ? sesionSnap.data!.docs.first
                     : null;
                 final Map<String, dynamic>? datosSesion =
                     docSesion?.data() as Map<String, dynamic>?;
+                final String estadoSesion = (datosSesion?['estado'] ?? '')
+                    .toString()
+                    .trim()
+                    .toLowerCase();
+                final bool sesionPausada = estadoSesion == 'pausado';
+                final bool registroAbierto = sesionExiste && !sesionPausada;
 
-                if (registroAbierto &&
+                if (sesionExiste &&
                     docSesion != null &&
                     _documentoEstudiante.isNotEmpty) {
                   return StreamBuilder<DocumentSnapshot>(
@@ -642,7 +648,8 @@ class _EstadoHomeEstudiante extends State<HomeEstudiante> {
                           sesionId: docSesion.id,
                           datosCurso: datosCurso,
                           datosSesion: datosSesion,
-                          registroAbierto: true,
+                          registroAbierto: registroAbierto,
+                          sesionPausada: sesionPausada,
                           yaRegistrado: yaRegistrado,
                         ),
                       );
@@ -658,6 +665,7 @@ class _EstadoHomeEstudiante extends State<HomeEstudiante> {
                     datosCurso: datosCurso,
                     datosSesion: datosSesion,
                     registroAbierto: registroAbierto,
+                    sesionPausada: sesionPausada,
                     yaRegistrado: false,
                   ),
                 );
@@ -695,6 +703,7 @@ class _EstadoHomeEstudiante extends State<HomeEstudiante> {
     required Map<String, dynamic> datosCurso,
     required Map<String, dynamic>? datosSesion,
     required bool registroAbierto,
+    required bool sesionPausada,
     required bool yaRegistrado,
   }) {
     final String nombreAsignatura =
@@ -704,14 +713,17 @@ class _EstadoHomeEstudiante extends State<HomeEstudiante> {
         datosCurso['horario'] ?? 'En horario de clase';
     final String horarioLimpio = horarioCompleto.split('(').first.trim();
     final String docenteUid = datosCurso['docenteUid'] ?? '';
-    final String textoTolerancia = (registroAbierto && datosSesion != null)
-        ? (yaRegistrado
-              ? 'Asistencia confirmada'
-              : _calcularTextoTolerancia(datosSesion))
-        : 'Esperando al docente';
+    final String textoTolerancia = yaRegistrado
+        ? 'Asistencia confirmada'
+        : (sesionPausada
+              ? 'El docente pausó temporalmente el código'
+              : ((registroAbierto && datosSesion != null)
+                    ? _calcularTextoTolerancia(datosSesion)
+                    : 'Esperando al docente'));
 
     final bool puedeMarcar =
         registroAbierto &&
+        !sesionPausada &&
         !yaRegistrado &&
         sesionId != null &&
         datosSesion != null;
@@ -733,7 +745,11 @@ class _EstadoHomeEstudiante extends State<HomeEstudiante> {
           Container(
             height: 6,
             decoration: BoxDecoration(
-              color: yaRegistrado ? const Color(0xFF198754) : _colorEstudiante,
+              color: yaRegistrado
+                  ? const Color(0xFF198754)
+                  : (sesionPausada
+                        ? const Color(0xFFD97706)
+                        : _colorEstudiante),
               borderRadius: const BorderRadius.vertical(
                 top: Radius.circular(20),
               ),
@@ -919,9 +935,11 @@ class _EstadoHomeEstudiante extends State<HomeEstudiante> {
                   decoration: BoxDecoration(
                     color: yaRegistrado
                         ? const Color(0xFFD1E7DD)
-                        : (registroAbierto
-                              ? const Color(0xFFE8EAF6)
-                              : const Color(0xFFF3F4F6)),
+                        : (sesionPausada
+                              ? const Color(0xFFFEF3C7)
+                              : (registroAbierto
+                                    ? const Color(0xFFE8EAF6)
+                                    : const Color(0xFFF3F4F6))),
                     borderRadius: BorderRadius.circular(12),
                   ),
                   child: Row(
@@ -929,21 +947,29 @@ class _EstadoHomeEstudiante extends State<HomeEstudiante> {
                       Icon(
                         yaRegistrado
                             ? Icons.check_circle_outline
-                            : (registroAbierto ? Icons.alarm : Icons.schedule),
+                            : (sesionPausada
+                                  ? Icons.pause_circle_outline
+                                  : (registroAbierto
+                                        ? Icons.alarm
+                                        : Icons.schedule)),
                         size: 18,
                         color: yaRegistrado
                             ? const Color(0xFF0F5132)
-                            : (registroAbierto
-                                  ? _colorEstudiante
-                                  : Colors.black54),
+                            : (sesionPausada
+                                  ? const Color(0xFFB45309)
+                                  : (registroAbierto
+                                        ? _colorEstudiante
+                                        : Colors.black54)),
                       ),
                       const SizedBox(width: 6),
                       Text(
                         yaRegistrado
                             ? 'Marcado'
-                            : (registroAbierto
-                                  ? 'Registro abierto'
-                                  : 'Clase iniciada'),
+                            : (sesionPausada
+                                  ? 'Registro pausado'
+                                  : (registroAbierto
+                                        ? 'Registro abierto'
+                                        : 'Clase iniciada')),
                         style: const TextStyle(
                           fontSize: 12,
                           fontWeight: FontWeight.bold,
@@ -960,9 +986,11 @@ class _EstadoHomeEstudiante extends State<HomeEstudiante> {
                             fontWeight: FontWeight.w600,
                             color: yaRegistrado
                                 ? const Color(0xFF0F5132)
-                                : (registroAbierto
-                                      ? _colorEstudiante
-                                      : Colors.black54),
+                                : (sesionPausada
+                                      ? const Color(0xFFB45309)
+                                      : (registroAbierto
+                                            ? _colorEstudiante
+                                            : Colors.black54)),
                           ),
                           maxLines: 2,
                           overflow: TextOverflow.ellipsis,
@@ -1007,9 +1035,11 @@ class _EstadoHomeEstudiante extends State<HomeEstudiante> {
                         Icon(
                           yaRegistrado
                               ? Icons.check_circle_rounded
-                              : (registroAbierto
-                                    ? Icons.near_me_outlined
-                                    : Icons.lock_clock_outlined),
+                              : (sesionPausada
+                                    ? Icons.pause_circle_filled_rounded
+                                    : (registroAbierto
+                                          ? Icons.near_me_outlined
+                                          : Icons.lock_clock_outlined)),
                           color: (yaRegistrado || registroAbierto)
                               ? Colors.white
                               : Colors.black45,
@@ -1019,9 +1049,11 @@ class _EstadoHomeEstudiante extends State<HomeEstudiante> {
                         Text(
                           yaRegistrado
                               ? 'Asistencia ya registrada'
-                              : (registroAbierto
-                                    ? 'Marcar Asistencia Ahora'
-                                    : 'Registro aún no habilitado'),
+                              : (sesionPausada
+                                    ? 'Registro pausado por el docente'
+                                    : (registroAbierto
+                                          ? 'Marcar Asistencia Ahora'
+                                          : 'Registro aún no habilitado')),
                           style: TextStyle(
                             fontSize: 15,
                             fontWeight: FontWeight.bold,

@@ -1,8 +1,10 @@
+import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_card_swiper/flutter_card_swiper.dart';
-import 'package:cloud_firestore/cloud_firestore.dart';
 
 import 'resumen_asistencia.dart';
+
+typedef RegistroEstudiante = Map<String, dynamic>;
 
 class ListaManual extends StatefulWidget {
   final String cursoId;
@@ -25,11 +27,14 @@ class ListaManual extends StatefulWidget {
 class _ListaManualState extends State<ListaManual> {
   final CardSwiperController _swiperController = CardSwiperController();
 
-  List _estudiantesReales = [];
+  final List<RegistroEstudiante> _estudiantesTotal = [];
+  final List<RegistroEstudiante> _estudiantesPendientes = [];
+
   int _presentes = 0;
   int _ausentes = 0;
   int _tardes = 0;
   int _tarjetasEvaluadas = 0;
+  int _evaluadosPreviosSesion = 0;
 
   final Map<String, String> _registroAsistencia = {};
   bool _isLoading = true;
@@ -40,42 +45,201 @@ class _ListaManualState extends State<ListaManual> {
     _cargarEstudiantes();
   }
 
+  String _normalizarId(dynamic valor) {
+    if (valor == null) return '';
+    return valor.toString().trim().replaceAll(RegExp(r'\.0+$'), '');
+  }
+
+  String _normalizarEstadoTitulo(String estadoRaw) {
+    final String limpio = estadoRaw.trim().toLowerCase();
+    if (limpio == 'presente') return 'Presente';
+    if (limpio == 'tarde' || limpio == 'retardo') return 'Tarde';
+    if (limpio == 'justificado') return 'Justificado';
+    return 'Ausente';
+  }
+
   Future<void> _cargarEstudiantes() async {
     try {
-      final snapshot = await FirebaseFirestore.instance
-          .collection('cursos')
-          .doc(widget.cursoId)
-          .collection('estudiantes')
+      final firestore = FirebaseFirestore.instance;
+      final cursoRef = firestore.collection('cursos').doc(widget.cursoId);
+
+      final estudiantesSnap = await cursoRef.collection('estudiantes').get();
+      final asistenciasHoySnap = await cursoRef
+          .collection('sesiones')
+          .doc(widget.sesionId)
+          .collection('asistencias')
           .get();
+      final sesionesSnap = await cursoRef.collection('sesiones').get();
 
-      if (!mounted) return;
-
-      final List estudiantesTemp = [];
-
-      for (var doc in snapshot.docs) {
+      // 1. Indexar asistencias ya registradas en la sesión actual (QR / PIN / manual)
+      final Map<String, String> estadosHoyPorId = {};
+      for (final doc in asistenciasHoySnap.docs) {
         final data = doc.data();
+        final String estado = _normalizarEstadoTitulo(
+          (data['estado'] ?? 'presente').toString(),
+        );
+        final String idDoc = _normalizarId(doc.id);
+        final String documento = _normalizarId(data['documento']);
+        final String codigo = _normalizarId(data['codigo']);
 
-        estudiantesTemp.add({
-          'id_firebase': doc.id,
-          'nombre': data['nombreCompleto'] ?? 'Sin nombre',
-          'iniciales': _obtenerIniciales(data['nombreCompleto'] ?? 'SN'),
-          'codigo': data['codigo'] ?? 'Sin código',
-          'semestre': data['semestre'] ?? 'Semestre N/A',
-          'programa': data['programa'] ?? 'Ingeniería de Sistemas',
-          'asistencia': '100%',
-          'horas': '0 de 0',
-          'estado': 'Al día',
-          'colorEstado': const Color(0xFFE8F5EE),
-          'colorTextoEstado': const Color(0xFF00382A),
+        if (idDoc.isNotEmpty) estadosHoyPorId[idDoc] = estado;
+        if (documento.isNotEmpty) estadosHoyPorId[documento] = estado;
+        if (codigo.isNotEmpty) estadosHoyPorId[codigo] = estado;
+      }
+
+      // 2. Calcular historial real en sesiones finalizadas previas
+      final List<String> sesionesFinalizadasIds = [];
+      for (final sDoc in sesionesSnap.docs) {
+        if (sDoc.id == widget.sesionId) continue;
+        final sData = sDoc.data();
+        final String estadoSesion = (sData['estado'] ?? '')
+            .toString()
+            .trim()
+            .toLowerCase();
+        if (estadoSesion == 'finalizada') {
+          sesionesFinalizadasIds.add(sDoc.id);
+        }
+      }
+
+      final Map<String, int> asistenciasHistoricas = {};
+      for (final sesId in sesionesFinalizadasIds) {
+        final aSnap = await cursoRef
+            .collection('sesiones')
+            .doc(sesId)
+            .collection('asistencias')
+            .get();
+        for (final aDoc in aSnap.docs) {
+          final aData = aDoc.data();
+          final String est = (aData['estado'] ?? '')
+              .toString()
+              .trim()
+              .toLowerCase();
+          if (est == 'presente' ||
+              est == 'tarde' ||
+              est == 'retardo' ||
+              est == 'justificado') {
+            final String idKey = _normalizarId(aDoc.id);
+            final String docKey = _normalizarId(aData['documento']);
+            final String codKey = _normalizarId(aData['codigo']);
+
+            if (idKey.isNotEmpty) {
+              asistenciasHistoricas[idKey] =
+                  (asistenciasHistoricas[idKey] ?? 0) + 1;
+            }
+            if (docKey.isNotEmpty && docKey != idKey) {
+              asistenciasHistoricas[docKey] =
+                  (asistenciasHistoricas[docKey] ?? 0) + 1;
+            }
+            if (codKey.isNotEmpty && codKey != idKey && codKey != docKey) {
+              asistenciasHistoricas[codKey] =
+                  (asistenciasHistoricas[codKey] ?? 0) + 1;
+            }
+          }
+        }
+      }
+
+      final List<RegistroEstudiante> listaCompleta = [];
+      for (final doc in estudiantesSnap.docs) {
+        final data = doc.data();
+        final String idFirebase = _normalizarId(doc.id);
+        final String documento = _normalizarId(data['documento']);
+        final String codigo = _normalizarId(data['codigo']);
+        final String nombre =
+            data['nombreCompleto']?.toString().trim() ?? 'Sin nombre';
+
+        final int totalSesionesPrevias = sesionesFinalizadasIds.length;
+        int asistidas = asistenciasHistoricas[idFirebase] ?? 0;
+        if (asistidas == 0 && documento.isNotEmpty) {
+          asistidas = asistenciasHistoricas[documento] ?? 0;
+        }
+        if (asistidas == 0 && codigo.isNotEmpty) {
+          asistidas = asistenciasHistoricas[codigo] ?? 0;
+        }
+
+        final int porcentaje = totalSesionesPrevias > 0
+            ? ((asistidas / totalSesionesPrevias) * 100).round().clamp(0, 100)
+            : 100;
+
+        final bool enRiesgo = totalSesionesPrevias > 0 && porcentaje < 80;
+
+        listaCompleta.add({
+          'id_firebase': idFirebase,
+          'documento': documento.isNotEmpty ? documento : idFirebase,
+          'nombre': nombre,
+          'iniciales': _obtenerIniciales(nombre),
+          'codigo': codigo.isNotEmpty ? codigo : 'Sin código',
+          'semestre': data['semestre']?.toString() ?? 'Semestre N/A',
+          'programa': data['programa']?.toString() ?? 'Ingeniería de Sistemas',
+          'asistencia': '$porcentaje%',
+          'horas': '$asistidas de $totalSesionesPrevias clases',
+          'estado': totalSesionesPrevias == 0
+              ? 'Sin previas'
+              : (enRiesgo ? 'En alerta' : 'Al día'),
+          'colorEstado': enRiesgo
+              ? const Color(0xFFFFEAEA)
+              : const Color(0xFFE8F5EE),
+          'colorTextoEstado': enRiesgo
+              ? const Color(0xFFB02A37)
+              : const Color(0xFF00382A),
         });
       }
 
+      listaCompleta.sort(
+        (a, b) => a['nombre'].toString().toLowerCase().compareTo(
+          b['nombre'].toString().toLowerCase(),
+        ),
+      );
+
+      final List<RegistroEstudiante> pendientes = [];
+      int presentesInit = 0;
+      int tardesInit = 0;
+      int ausentesInit = 0;
+      final Map<String, String> registroInit = {};
+
+      for (final est in listaCompleta) {
+        final String idEst = est['id_firebase'].toString();
+        final String docEst = est['documento'].toString();
+        final String codEst = est['codigo'].toString();
+
+        final String? estadoPrevio =
+            estadosHoyPorId[idEst] ??
+            estadosHoyPorId[docEst] ??
+            estadosHoyPorId[codEst];
+
+        if (estadoPrevio != null) {
+          registroInit[idEst] = estadoPrevio;
+          if (estadoPrevio == 'Presente' || estadoPrevio == 'Justificado') {
+            presentesInit++;
+          } else if (estadoPrevio == 'Tarde') {
+            tardesInit++;
+          } else {
+            ausentesInit++;
+          }
+        } else {
+          pendientes.add(est);
+        }
+      }
+
+      if (!mounted) return;
       setState(() {
-        _estudiantesReales = estudiantesTemp;
+        _estudiantesTotal
+          ..clear()
+          ..addAll(listaCompleta);
+        _estudiantesPendientes
+          ..clear()
+          ..addAll(pendientes);
+        _registroAsistencia
+          ..clear()
+          ..addAll(registroInit);
+        _presentes = presentesInit;
+        _tardes = tardesInit;
+        _ausentes = ausentesInit;
+        _evaluadosPreviosSesion = registroInit.length;
+        _tarjetasEvaluadas = registroInit.length;
         _isLoading = false;
       });
     } catch (e) {
-      debugPrint("Error cargando estudiantes: $e");
+      debugPrint('Error cargando estudiantes: $e');
       if (!mounted) return;
       setState(() {
         _isLoading = false;
@@ -95,6 +259,22 @@ class _ListaManualState extends State<ListaManual> {
         .toUpperCase();
   }
 
+  void _abrirResumenAsistencia() {
+    Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (context) => ResumenAsistenciaScreen(
+          cursoId: widget.cursoId,
+          nombreAsignatura: widget.nombreAsignatura,
+          salon: widget.salon,
+          sesionId: widget.sesionId,
+          estudiantes: List<RegistroEstudiante>.from(_estudiantesTotal),
+          registroPrevio: Map<String, String>.from(_registroAsistencia),
+        ),
+      ),
+    );
+  }
+
   @override
   void dispose() {
     _swiperController.dispose();
@@ -103,6 +283,11 @@ class _ListaManualState extends State<ListaManual> {
 
   @override
   Widget build(BuildContext context) {
+    final bool quedanTarjetas =
+        !_isLoading &&
+        _estudiantesPendientes.isNotEmpty &&
+        _tarjetasEvaluadas < _estudiantesTotal.length;
+
     return Scaffold(
       backgroundColor: const Color(0xFFF8FAFC),
       appBar: AppBar(
@@ -158,32 +343,38 @@ class _ListaManualState extends State<ListaManual> {
                           color: Colors.black54,
                         ),
                       ),
-                      Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 10,
-                          vertical: 4,
-                        ),
-                        decoration: BoxDecoration(
-                          color: const Color(0xFFF4F6F9),
-                          borderRadius: BorderRadius.circular(8),
-                        ),
-                        child: const Row(
-                          children: [
-                            Icon(
-                              Icons.grid_view,
-                              size: 12,
-                              color: Color(0xFF2B5B84),
-                            ),
-                            SizedBox(width: 4),
-                            Text(
-                              'Ver resumen',
-                              style: TextStyle(
-                                fontSize: 12,
-                                fontWeight: FontWeight.bold,
+                      InkWell(
+                        onTap: _estudiantesTotal.isEmpty
+                            ? null
+                            : _abrirResumenAsistencia,
+                        borderRadius: BorderRadius.circular(8),
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 10,
+                            vertical: 4,
+                          ),
+                          decoration: BoxDecoration(
+                            color: const Color(0xFFF4F6F9),
+                            borderRadius: BorderRadius.circular(8),
+                          ),
+                          child: const Row(
+                            children: [
+                              Icon(
+                                Icons.grid_view,
+                                size: 12,
                                 color: Color(0xFF2B5B84),
                               ),
-                            ),
-                          ],
+                              SizedBox(width: 4),
+                              Text(
+                                'Ver resumen',
+                                style: TextStyle(
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.bold,
+                                  color: Color(0xFF2B5B84),
+                                ),
+                              ),
+                            ],
+                          ),
                         ),
                       ),
                     ],
@@ -199,19 +390,43 @@ class _ListaManualState extends State<ListaManual> {
                         ),
                       ),
                       Text(
-                        ' de ${_estudiantesReales.length} estudiantes',
+                        ' de ${_estudiantesTotal.length} estudiantes',
                         style: const TextStyle(
                           fontSize: 14,
                           color: Colors.black54,
                         ),
                       ),
+                      if (_evaluadosPreviosSesion > 0) ...[
+                        const SizedBox(width: 8),
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 8,
+                            vertical: 2,
+                          ),
+                          decoration: BoxDecoration(
+                            color: const Color(0xFFE8F5EE),
+                            borderRadius: BorderRadius.circular(8),
+                          ),
+                          child: Text(
+                            '$_evaluadosPreviosSesion por QR',
+                            style: const TextStyle(
+                              fontSize: 10,
+                              fontWeight: FontWeight.bold,
+                              color: Color(0xFF00382A),
+                            ),
+                          ),
+                        ),
+                      ],
                     ],
                   ),
                   const SizedBox(height: 12),
                   LinearProgressIndicator(
-                    value: _estudiantesReales.isEmpty
+                    value: _estudiantesTotal.isEmpty
                         ? 0
-                        : (_tarjetasEvaluadas / _estudiantesReales.length),
+                        : (_tarjetasEvaluadas / _estudiantesTotal.length).clamp(
+                            0.0,
+                            1.0,
+                          ),
                     backgroundColor: const Color(0xFFE2E8F0),
                     color: const Color(0xFF00382A),
                     minHeight: 8,
@@ -253,7 +468,7 @@ class _ListaManualState extends State<ListaManual> {
                         color: Color(0xFF00382A),
                       ),
                     )
-                  : _estudiantesReales.isEmpty
+                  : _estudiantesTotal.isEmpty
                   ? const Center(
                       child: Text(
                         'No hay estudiantes matriculados en este curso',
@@ -263,115 +478,137 @@ class _ListaManualState extends State<ListaManual> {
                   : Stack(
                       children: [
                         Center(
-                          child: Column(
-                            mainAxisAlignment: MainAxisAlignment.center,
-                            children: [
-                              Icon(
-                                Icons.check_circle_outline,
-                                size: 80,
-                                color: Colors.grey.shade300,
-                              ),
-                              const SizedBox(height: 16),
-                              const Text(
-                                '¡Lista terminada!',
-                                style: TextStyle(
-                                  fontSize: 24,
-                                  fontWeight: FontWeight.bold,
-                                  color: Colors.black54,
+                          child: Padding(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 24.0,
+                            ),
+                            child: Column(
+                              mainAxisAlignment: MainAxisAlignment.center,
+                              children: [
+                                Icon(
+                                  Icons.check_circle_outline,
+                                  size: 80,
+                                  color: Colors.grey.shade300,
                                 ),
-                              ),
-                              const SizedBox(height: 8),
-                              const Text(
-                                'Presiona "Finalizar y Ver Resumen" para guardar.\nSi te equivocaste, puedes presionar "Deshacer".',
-                                textAlign: TextAlign.center,
-                                style: TextStyle(
-                                  fontSize: 14,
-                                  color: Colors.black45,
+                                const SizedBox(height: 16),
+                                const Text(
+                                  '¡Lista terminada!',
+                                  style: TextStyle(
+                                    fontSize: 24,
+                                    fontWeight: FontWeight.bold,
+                                    color: Colors.black54,
+                                  ),
                                 ),
-                              ),
-                            ],
+                                const SizedBox(height: 8),
+                                const Text(
+                                  'Presiona "Finalizar y Ver Resumen" para guardar.\nSi te equivocaste, puedes presionar "Deshacer".',
+                                  textAlign: TextAlign.center,
+                                  style: TextStyle(
+                                    fontSize: 14,
+                                    color: Colors.black45,
+                                  ),
+                                ),
+                              ],
+                            ),
                           ),
                         ),
-                        CardSwiper(
-                          controller: _swiperController,
-                          isLoop: false,
-                          cardsCount: _estudiantesReales.length,
-                          numberOfCardsDisplayed: _estudiantesReales.length == 1
-                              ? 1
-                              : 2,
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 24.0,
-                            vertical: 10.0,
-                          ),
-                          onSwipe: (previousIndex, currentIndex, direction) {
-                            if (direction == CardSwiperDirection.bottom) {
-                              Future.delayed(
-                                const Duration(milliseconds: 150),
-                                () {
-                                  _swiperController.undo();
-                                },
-                              );
-                              return true;
-                            }
-
-                            setState(() {
-                              _tarjetasEvaluadas++;
-                              String idEstudiante =
-                                  _estudiantesReales[previousIndex]['id_firebase'];
-
-                              if (direction == CardSwiperDirection.right) {
-                                _presentes++;
-                                _registroAsistencia[idEstudiante] = 'Presente';
-                              } else if (direction ==
-                                  CardSwiperDirection.left) {
-                                _ausentes++;
-                                _registroAsistencia[idEstudiante] = 'Ausente';
-                              } else if (direction == CardSwiperDirection.top) {
-                                _tardes++;
-                                _registroAsistencia[idEstudiante] = 'Tarde';
-                              }
-                            });
-
-                            return true;
-                          },
-                          onUndo: (previousIndex, currentIndex, direction) {
-                            setState(() {
-                              String idEstudiante =
-                                  _estudiantesReales[currentIndex]['id_firebase'];
-
-                              if (!_registroAsistencia.containsKey(
-                                idEstudiante,
-                              )) {
-                                return;
-                              }
-
-                              _tarjetasEvaluadas--;
-                              _registroAsistencia.remove(idEstudiante);
-
-                              if (direction == CardSwiperDirection.right) {
-                                _presentes--;
-                              } else if (direction ==
-                                  CardSwiperDirection.left) {
-                                _ausentes--;
-                              } else if (direction == CardSwiperDirection.top) {
-                                _tardes--;
-                              }
-                            });
-                            return true;
-                          },
-                          cardBuilder:
-                              (
-                                context,
-                                index,
-                                horizontalOffsetPercentage,
-                                verticalOffsetPercentage,
-                              ) {
-                                return _construirTarjetaEstudiante(
-                                  _estudiantesReales[index],
-                                  index + 1,
+                        if (_estudiantesPendientes.isNotEmpty)
+                          CardSwiper(
+                            controller: _swiperController,
+                            isLoop: false,
+                            cardsCount: _estudiantesPendientes.length,
+                            numberOfCardsDisplayed:
+                                _estudiantesPendientes.length == 1 ? 1 : 2,
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 24.0,
+                              vertical: 10.0,
+                            ),
+                            onSwipe: (previousIndex, currentIndex, direction) {
+                              if (direction == CardSwiperDirection.bottom) {
+                                Future.delayed(
+                                  const Duration(milliseconds: 150),
+                                  () {
+                                    _swiperController.undo();
+                                  },
                                 );
-                              },
-                        ),
+                                return true;
+                              }
+
+                              if (previousIndex < 0 ||
+                                  previousIndex >=
+                                      _estudiantesPendientes.length) {
+                                return false;
+                              }
+
+                              setState(() {
+                                _tarjetasEvaluadas++;
+                                final String idEstudiante =
+                                    _estudiantesPendientes[previousIndex]['id_firebase']
+                                        .toString();
+
+                                if (direction == CardSwiperDirection.right) {
+                                  _presentes++;
+                                  _registroAsistencia[idEstudiante] =
+                                      'Presente';
+                                } else if (direction ==
+                                    CardSwiperDirection.left) {
+                                  _ausentes++;
+                                  _registroAsistencia[idEstudiante] = 'Ausente';
+                                } else if (direction ==
+                                    CardSwiperDirection.top) {
+                                  _tardes++;
+                                  _registroAsistencia[idEstudiante] = 'Tarde';
+                                }
+                              });
+
+                              return true;
+                            },
+                            onUndo: (previousIndex, currentIndex, direction) {
+                              if (currentIndex < 0 ||
+                                  currentIndex >=
+                                      _estudiantesPendientes.length) {
+                                return false;
+                              }
+
+                              setState(() {
+                                final String idEstudiante =
+                                    _estudiantesPendientes[currentIndex]['id_firebase']
+                                        .toString();
+
+                                if (!_registroAsistencia.containsKey(
+                                  idEstudiante,
+                                )) {
+                                  return;
+                                }
+
+                                _tarjetasEvaluadas--;
+                                _registroAsistencia.remove(idEstudiante);
+
+                                if (direction == CardSwiperDirection.right) {
+                                  _presentes--;
+                                } else if (direction ==
+                                    CardSwiperDirection.left) {
+                                  _ausentes--;
+                                } else if (direction ==
+                                    CardSwiperDirection.top) {
+                                  _tardes--;
+                                }
+                              });
+                              return true;
+                            },
+                            cardBuilder:
+                                (
+                                  context,
+                                  index,
+                                  horizontalOffsetPercentage,
+                                  verticalOffsetPercentage,
+                                ) {
+                                  return _construirTarjetaEstudiante(
+                                    _estudiantesPendientes[index],
+                                    _evaluadosPreviosSesion + index + 1,
+                                  );
+                                },
+                          ),
                       ],
                     ),
             ),
@@ -389,25 +626,31 @@ class _ListaManualState extends State<ListaManual> {
                         Icons.close,
                         const Color(0xFFB02A37),
                         'Ausente',
-                        () {
-                          _swiperController.swipe(CardSwiperDirection.left);
-                        },
+                        quedanTarjetas
+                            ? () => _swiperController.swipe(
+                                CardSwiperDirection.left,
+                              )
+                            : null,
                       ),
                       _construirBotonAccion(
                         Icons.access_time,
                         const Color(0xFF5C5C96),
                         'Tarde',
-                        () {
-                          _swiperController.swipe(CardSwiperDirection.top);
-                        },
+                        quedanTarjetas
+                            ? () => _swiperController.swipe(
+                                CardSwiperDirection.top,
+                              )
+                            : null,
                       ),
                       _construirBotonAccion(
                         Icons.check,
                         const Color(0xFF00382A),
                         'Presente',
-                        () {
-                          _swiperController.swipe(CardSwiperDirection.right);
-                        },
+                        quedanTarjetas
+                            ? () => _swiperController.swipe(
+                                CardSwiperDirection.right,
+                              )
+                            : null,
                         esPrincipal: true,
                       ),
                     ],
@@ -418,9 +661,10 @@ class _ListaManualState extends State<ListaManual> {
                       Expanded(
                         flex: 1,
                         child: OutlinedButton.icon(
-                          onPressed: () {
-                            _swiperController.undo();
-                          },
+                          onPressed:
+                              _tarjetasEvaluadas > _evaluadosPreviosSesion
+                              ? () => _swiperController.undo()
+                              : null,
                           icon: const Icon(Icons.undo, size: 16),
                           label: const Text(
                             'Deshacer',
@@ -439,21 +683,9 @@ class _ListaManualState extends State<ListaManual> {
                       Expanded(
                         flex: 2,
                         child: ElevatedButton.icon(
-                          onPressed: () {
-                            Navigator.push(
-                              context,
-                              MaterialPageRoute(
-                                builder: (context) => ResumenAsistenciaScreen(
-                                  cursoId: widget.cursoId,
-                                  nombreAsignatura: widget.nombreAsignatura,
-                                  salon: widget.salon,
-                                  sesionId: widget.sesionId,
-                                  estudiantes: List.from(_estudiantesReales),
-                                  registroPrevio: _registroAsistencia,
-                                ),
-                              ),
-                            );
-                          },
+                          onPressed: _estudiantesTotal.isEmpty
+                              ? null
+                              : _abrirResumenAsistencia,
                           icon: const Icon(
                             Icons.check_circle_outline,
                             size: 18,
@@ -487,7 +719,7 @@ class _ListaManualState extends State<ListaManual> {
   }
 
   Widget _construirTarjetaEstudiante(
-    Map<String, dynamic> estudiante,
+    RegistroEstudiante estudiante,
     int numeroTurno,
   ) {
     return Container(
@@ -551,7 +783,7 @@ class _ListaManualState extends State<ListaManual> {
                 radius: 38,
                 backgroundColor: const Color(0xFF00382A),
                 child: Text(
-                  estudiante['iniciales'],
+                  estudiante['iniciales'].toString(),
                   style: const TextStyle(
                     fontSize: 24,
                     fontWeight: FontWeight.bold,
@@ -575,7 +807,7 @@ class _ListaManualState extends State<ListaManual> {
           ),
           const SizedBox(height: 12),
           Text(
-            estudiante['nombre'],
+            estudiante['nombre'].toString(),
             textAlign: TextAlign.center,
             style: const TextStyle(
               fontSize: 18,
@@ -589,7 +821,7 @@ class _ListaManualState extends State<ListaManual> {
             style: const TextStyle(fontSize: 12, color: Colors.black54),
           ),
           Text(
-            estudiante['programa'],
+            estudiante['programa'].toString(),
             style: const TextStyle(fontSize: 12, color: Colors.black54),
           ),
           const Spacer(),
@@ -620,7 +852,7 @@ class _ListaManualState extends State<ListaManual> {
                         ),
                       ),
                       Text(
-                        '${estudiante['horas']} horas',
+                        estudiante['horas'].toString(),
                         style: const TextStyle(
                           fontSize: 11,
                           color: Colors.black54,
@@ -635,15 +867,15 @@ class _ListaManualState extends State<ListaManual> {
                     vertical: 4,
                   ),
                   decoration: BoxDecoration(
-                    color: estudiante['colorEstado'],
+                    color: estudiante['colorEstado'] as Color,
                     borderRadius: BorderRadius.circular(12),
                   ),
                   child: Text(
-                    estudiante['estado'],
+                    estudiante['estado'].toString(),
                     style: TextStyle(
                       fontSize: 10,
                       fontWeight: FontWeight.bold,
-                      color: estudiante['colorTextoEstado'],
+                      color: estudiante['colorTextoEstado'] as Color,
                     ),
                   ),
                 ),
@@ -714,16 +946,19 @@ class _ListaManualState extends State<ListaManual> {
     IconData icono,
     Color color,
     String etiqueta,
-    VoidCallback accion, {
+    VoidCallback? accion, {
     bool esPrincipal = false,
   }) {
+    final bool habilitado = accion != null;
+    final Color colorEfectivo = habilitado ? color : Colors.grey.shade400;
+
     return Column(
       children: [
         Container(
           width: esPrincipal ? 65 : 55,
           height: esPrincipal ? 65 : 55,
           decoration: BoxDecoration(
-            color: esPrincipal ? color : Colors.white,
+            color: esPrincipal ? colorEfectivo : Colors.white,
             shape: BoxShape.circle,
             boxShadow: [
               BoxShadow(
@@ -740,7 +975,7 @@ class _ListaManualState extends State<ListaManual> {
           child: IconButton(
             icon: Icon(
               icono,
-              color: esPrincipal ? Colors.white : color,
+              color: esPrincipal ? Colors.white : colorEfectivo,
               size: esPrincipal ? 30 : 24,
             ),
             onPressed: accion,
@@ -751,7 +986,7 @@ class _ListaManualState extends State<ListaManual> {
           etiqueta,
           style: TextStyle(
             fontSize: 11,
-            color: esPrincipal ? color : Colors.black54,
+            color: esPrincipal ? colorEfectivo : Colors.black54,
             fontWeight: esPrincipal ? FontWeight.bold : FontWeight.normal,
           ),
         ),

@@ -31,8 +31,8 @@ class _EstadoRegistrarCurso extends State<RegistrarCurso> {
   String _salonSeleccionado = 'Salón 7001 (Piso 1 - Lab Redes)';
   String _horarioSeleccionado = '08:00 AM - 10:00 AM (Mañana)';
 
-  // Días seleccionados [L, M, M, J, V, S]
-  final List<String> _etiquetasDias = ['L', 'M', 'M', 'J', 'V', 'S'];
+  // Días seleccionados [L, M, M, J, V, S, D]
+  final List<String> _etiquetasDias = ['L', 'M', 'M', 'J', 'V', 'S', 'D'];
   final List<String> _nombresDias = [
     'Lunes',
     'Martes',
@@ -40,6 +40,7 @@ class _EstadoRegistrarCurso extends State<RegistrarCurso> {
     'Jueves',
     'Viernes',
     'Sábado',
+    'Domingo',
   ];
   final Set<int> _indicesDiasSeleccionados = {
     1,
@@ -101,7 +102,6 @@ class _EstadoRegistrarCurso extends State<RegistrarCurso> {
           .where('docenteUid', isEqualTo: usuario.uid)
           .get();
 
-      // Extraer nombres únicos
       final Set<String> nombresUnicos = {};
       for (var doc in snapshot.docs) {
         final data = doc.data();
@@ -118,7 +118,6 @@ class _EstadoRegistrarCurso extends State<RegistrarCurso> {
             _asignaturaSeleccionadaChip = _asignaturasRecientes.first;
             _controladorNombre.text = _asignaturasRecientes.first;
           } else {
-            // Valores sugeridos por defecto si es la primera vez
             _asignaturasRecientes = [
               'Estructura de Datos II',
               'Lógica y Algoritmos II',
@@ -169,7 +168,9 @@ class _EstadoRegistrarCurso extends State<RegistrarCurso> {
     setState(() => _cargando = true);
 
     try {
-      List<String> diasFinales = _indicesDiasSeleccionados
+      final List<int> indicesOrdenados = _indicesDiasSeleccionados.toList()
+        ..sort();
+      final List<String> diasFinales = indicesOrdenados
           .map((index) => _nombresDias[index])
           .toList();
 
@@ -333,8 +334,6 @@ class _EstadoRegistrarCurso extends State<RegistrarCurso> {
             ),
           ),
           const SizedBox(height: 8),
-
-          // LISTA DE CHIPS DINÁMICOS Y SELECCIONABLES
           if (_cargandoRecientes)
             const SizedBox(
               height: 36,
@@ -376,7 +375,6 @@ class _EstadoRegistrarCurso extends State<RegistrarCurso> {
                 }).toList(),
               ),
             ),
-
           const SizedBox(height: 16),
           Row(
             children: [
@@ -787,7 +785,7 @@ class _EstadoRegistrarCurso extends State<RegistrarCurso> {
                   });
                 },
                 child: CircleAvatar(
-                  radius: 20,
+                  radius: 18,
                   backgroundColor: seleccionado
                       ? _colorTema
                       : const Color(0xFFF4F6F9),
@@ -796,7 +794,7 @@ class _EstadoRegistrarCurso extends State<RegistrarCurso> {
                     style: TextStyle(
                       color: seleccionado ? Colors.white : Colors.black87,
                       fontWeight: FontWeight.bold,
-                      fontSize: 13,
+                      fontSize: 12,
                     ),
                   ),
                 ),

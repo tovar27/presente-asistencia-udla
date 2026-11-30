@@ -44,8 +44,29 @@ class _EstadoEscanerQrEstudiante extends State<EscanerQrEstudiante> {
     return '${hora12.toString().padLeft(2, '0')}:${fecha.minute.toString().padLeft(2, '0')} $periodo';
   }
 
-  void _irARespaldoManual() {
-    _camaraController.stop();
+  Future<void> _detenerCamaraSeguro() async {
+    try {
+      await _camaraController.stop();
+    } catch (_) {}
+  }
+
+  Future<void> _iniciarCamaraSeguro() async {
+    try {
+      await _camaraController.start();
+    } catch (_) {}
+  }
+
+  Future<void> _alternarLinterna() async {
+    try {
+      await _camaraController.toggleTorch();
+      if (!mounted) return;
+      setState(() => _linternaEncendida = !_linternaEncendida);
+    } catch (_) {}
+  }
+
+  Future<void> _irARespaldoManual() async {
+    await _detenerCamaraSeguro();
+    if (!mounted) return;
     Navigator.pushReplacement(
       context,
       MaterialPageRoute(builder: (_) => const AsistenciaEstudiante()),
@@ -59,7 +80,7 @@ class _EstadoEscanerQrEstudiante extends State<EscanerQrEstudiante> {
     if (valorLeido == null || valorLeido.isEmpty) return;
 
     setState(() => _procesando = true);
-    await _camaraController.stop();
+    await _detenerCamaraSeguro();
 
     final ResultadoAsistencia resultado =
         await ServicioAsistencia.registrarAsistencia(
@@ -113,10 +134,11 @@ class _EstadoEscanerQrEstudiante extends State<EscanerQrEstudiante> {
         ),
         actions: [
           TextButton(
-            onPressed: () {
+            onPressed: () async {
               Navigator.pop(dialogContext);
+              if (!mounted) return;
               setState(() => _procesando = false);
-              _camaraController.start();
+              await _iniciarCamaraSeguro();
             },
             child: const Text(
               'Reintentar QR',
@@ -279,17 +301,13 @@ class _EstadoEscanerQrEstudiante extends State<EscanerQrEstudiante> {
               _linternaEncendida ? Icons.flash_on : Icons.flash_off,
               color: Colors.white,
             ),
-            onPressed: () {
-              _camaraController.toggleTorch();
-              setState(() => _linternaEncendida = !_linternaEncendida);
-            },
+            onPressed: _alternarLinterna,
           ),
         ],
       ),
       body: Stack(
         children: [
           MobileScanner(controller: _camaraController, onDetect: _alDetectarQR),
-
           Center(
             child: Container(
               width: 250,
@@ -300,7 +318,6 @@ class _EstadoEscanerQrEstudiante extends State<EscanerQrEstudiante> {
               ),
             ),
           ),
-
           if (_procesando)
             Container(
               color: Colors.black.withValues(alpha: 0.55),
@@ -321,7 +338,6 @@ class _EstadoEscanerQrEstudiante extends State<EscanerQrEstudiante> {
                 ),
               ),
             ),
-
           Positioned(
             top: 24,
             left: 24,
@@ -339,7 +355,6 @@ class _EstadoEscanerQrEstudiante extends State<EscanerQrEstudiante> {
               ),
             ),
           ),
-
           Positioned(
             left: 16,
             right: 16,

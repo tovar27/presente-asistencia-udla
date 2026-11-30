@@ -37,12 +37,12 @@ class EstudianteModelo {
   factory EstudianteModelo.fromMap(String id, Map<String, dynamic> map) {
     return EstudianteModelo(
       id: id,
-      codigo: map['codigo'] ?? '',
-      nombreCompleto: map['nombreCompleto'] ?? '',
-      correoInst: map['correoInst'] ?? '',
-      documento: map['documento'] ?? '',
-      programa: map['programa'] ?? 'INGENIERIA DE SISTEMAS',
-      telefono: map['telefono'] ?? '',
+      codigo: (map['codigo'] ?? '').toString(),
+      nombreCompleto: (map['nombreCompleto'] ?? '').toString(),
+      correoInst: (map['correoInst'] ?? '').toString(),
+      documento: (map['documento'] ?? '').toString(),
+      programa: (map['programa'] ?? 'INGENIERIA DE SISTEMAS').toString(),
+      telefono: (map['telefono'] ?? '').toString(),
     );
   }
 }
@@ -87,6 +87,20 @@ class _EstadoGestionarEstudiantes extends State<GestionarEstudiantes> {
     }
   }
 
+  String _normalizarId(String valor) {
+    final String limpio = valor.trim();
+    if (limpio.isEmpty) return '';
+    return limpio.replaceAll(RegExp(r'\.0+$'), '');
+  }
+
+  String _obtenerIdEstable(String documento, String codigo) {
+    final String docNorm = _normalizarId(documento);
+    if (docNorm.isNotEmpty) return docNorm;
+    final String codNorm = _normalizarId(codigo);
+    if (codNorm.isNotEmpty) return codNorm;
+    return DateTime.now().millisecondsSinceEpoch.toString();
+  }
+
   Future<void> _cargarEstudiantesDesdeFirestore() async {
     try {
       final snapshot = await FirebaseFirestore.instance
@@ -98,7 +112,7 @@ class _EstadoGestionarEstudiantes extends State<GestionarEstudiantes> {
       if (mounted) {
         setState(() {
           _estudiantes.clear();
-          for (var doc in snapshot.docs) {
+          for (final doc in snapshot.docs) {
             _estudiantes.add(EstudianteModelo.fromMap(doc.id, doc.data()));
           }
         });
@@ -109,7 +123,7 @@ class _EstadoGestionarEstudiantes extends State<GestionarEstudiantes> {
             .update({'totalEstudiantes': _estudiantes.length});
       }
     } catch (e) {
-      debugPrint("Error al cargar estudiantes: $e");
+      debugPrint('Error al cargar estudiantes: $e');
     } finally {
       if (mounted) setState(() => _cargando = false);
     }
@@ -124,27 +138,39 @@ class _EstadoGestionarEstudiantes extends State<GestionarEstudiantes> {
     setState(() => _cargando = true);
 
     try {
-      final coleccionRef = FirebaseFirestore.instance
-          .collection('cursos')
-          .doc(widget.cursoId)
-          .collection('estudiantes');
+      final firestore = FirebaseFirestore.instance;
+      final cursoRef = firestore.collection('cursos').doc(widget.cursoId);
+      final coleccionRef = cursoRef.collection('estudiantes');
 
-      // 1. Borrar datos actuales (limpieza antes de sincronizar)
       final snapshotExistente = await coleccionRef.get();
-      for (var doc in snapshotExistente.docs) {
-        await doc.reference.delete();
+      final batch = firestore.batch();
+      final Set<String> idsVigentes = {};
+
+      for (final estudiante in _estudiantes) {
+        final String docNorm = _normalizarId(estudiante.documento);
+        final String codNorm = _normalizarId(estudiante.codigo);
+        final String idEstable = _obtenerIdEstable(docNorm, codNorm);
+
+        estudiante.documento = docNorm;
+        estudiante.codigo = codNorm;
+        estudiante.id = idEstable;
+        idsVigentes.add(idEstable);
+
+        batch.set(
+          coleccionRef.doc(idEstable),
+          estudiante.toMap(),
+          SetOptions(merge: true),
+        );
       }
 
-      // 2. Subir nueva lista
-      for (var estudiante in _estudiantes) {
-        await coleccionRef.add(estudiante.toMap());
+      for (final doc in snapshotExistente.docs) {
+        if (!idsVigentes.contains(doc.id)) {
+          batch.delete(doc.reference);
+        }
       }
 
-      // 3. Actualizar el contador en la materia principal
-      await FirebaseFirestore.instance
-          .collection('cursos')
-          .doc(widget.cursoId)
-          .update({'totalEstudiantes': _estudiantes.length});
+      batch.update(cursoRef, {'totalEstudiantes': _estudiantes.length});
+      await batch.commit();
 
       if (!mounted) return;
       setState(() => _sincronizado = true);
@@ -288,8 +314,10 @@ class _EstadoGestionarEstudiantes extends State<GestionarEstudiantes> {
               onPressed: guardandoModal
                   ? null
                   : () async {
-                      String nombre = controllerNombre.text.trim();
-                      String codigo = controllerCodigo.text.trim();
+                      final String nombre = controllerNombre.text.trim();
+                      final String codigo = _normalizarId(
+                        controllerCodigo.text,
+                      );
                       String correo = controllerCorreo.text.trim();
 
                       if (nombre.isEmpty || codigo.isEmpty) {
@@ -300,16 +328,30 @@ class _EstadoGestionarEstudiantes extends State<GestionarEstudiantes> {
                         return;
                       }
 
-                      String documentoDigitado = controllerDocumento.text
-                          .trim();
+                      final String documentoDigitado = _normalizarId(
+                        controllerDocumento.text,
+                      );
 
                       if (documentoDigitado.isNotEmpty) {
-                        bool yaExiste = _estudiantes.any(
-                          (e) => e.documento == documentoDigitado,
+                        final bool yaExiste = _estudiantes.any(
+                          (e) =>
+                              _normalizarId(e.documento) == documentoDigitado ||
+                              e.id == documentoDigitado,
                         );
                         if (yaExiste) {
                           _mostrarMensaje(
                             'El documento $documentoDigitado ya está registrado.',
+                            esError: true,
+                          );
+                          return;
+                        }
+                      } else {
+                        final bool codigoExiste = _estudiantes.any(
+                          (e) => _normalizarId(e.codigo) == codigo,
+                        );
+                        if (codigoExiste) {
+                          _mostrarMensaje(
+                            'El código $codigo ya está registrado.',
                             esError: true,
                           );
                           return;
@@ -331,24 +373,30 @@ class _EstadoGestionarEstudiantes extends State<GestionarEstudiantes> {
                       setModalState(() => guardandoModal = true);
 
                       try {
-                        EstudianteModelo nuevoEstudiante = EstudianteModelo(
-                          id: '',
+                        final String idEstable = _obtenerIdEstable(
+                          documentoDigitado,
+                          codigo,
+                        );
+
+                        final nuevoEstudiante = EstudianteModelo(
+                          id: idEstable,
                           codigo: codigo,
                           nombreCompleto: nombre,
                           correoInst: correo,
-                          documento: controllerDocumento.text.trim(),
+                          documento: documentoDigitado,
                           telefono: controllerTelefono.text.trim(),
                         );
 
                         if (widget.cursoId != null) {
-                          DocumentReference docRef = await FirebaseFirestore
-                              .instance
+                          await FirebaseFirestore.instance
                               .collection('cursos')
                               .doc(widget.cursoId)
                               .collection('estudiantes')
-                              .add(nuevoEstudiante.toMap());
-
-                          nuevoEstudiante.id = docRef.id;
+                              .doc(idEstable)
+                              .set(
+                                nuevoEstudiante.toMap(),
+                                SetOptions(merge: true),
+                              );
 
                           if (!mounted) return;
                           setState(() {
@@ -363,9 +411,6 @@ class _EstadoGestionarEstudiantes extends State<GestionarEstudiantes> {
                                 'totalEstudiantes': _estudiantes.length,
                               });
                         } else {
-                          nuevoEstudiante.id = DateTime.now()
-                              .millisecondsSinceEpoch
-                              .toString();
                           if (!mounted) return;
                           setState(() {
                             _estudiantes.add(nuevoEstudiante);
@@ -1144,47 +1189,56 @@ class _EstadoGestionarEstudiantes extends State<GestionarEstudiantes> {
 
   Future<void> _cargarArchivoExcel() async {
     try {
-      fp.PlatformFile? archivo = await fp.FilePicker.pickFile(
+      final fp.PlatformFile? archivo = await fp.FilePicker.pickFile(
         type: fp.FileType.custom,
         allowedExtensions: ['xlsx'],
       );
 
       if (archivo != null) {
-        var bytes = await archivo.readAsBytes();
-        var excel = Excel.decodeBytes(bytes);
+        final bytes = await archivo.readAsBytes();
+        final excel = Excel.decodeBytes(bytes);
 
-        List<EstudianteModelo> nuevosEstudiantes = [];
+        final List<EstudianteModelo> nuevosEstudiantes = [];
         int duplicadosOmitidos = 0;
 
-        for (var table in excel.tables.keys) {
-          var sheet = excel.tables[table];
+        for (final table in excel.tables.keys) {
+          final sheet = excel.tables[table];
           if (sheet == null) continue;
 
           for (int i = 1; i < sheet.maxRows; i++) {
-            var row = sheet.rows[i];
+            final row = sheet.rows[i];
             if (row.isEmpty) continue;
 
-            String codigo = (row.length > 1 && row[1] != null)
-                ? row[1]!.value.toString().trim()
+            final String codigo = (row.length > 1 && row[1] != null)
+                ? _normalizarId(row[1]!.value.toString())
                 : '';
             String correo = (row.length > 3 && row[3] != null)
                 ? row[3]!.value.toString().trim()
                 : '';
-            String documento = (row.length > 4 && row[4] != null)
-                ? row[4]!.value.toString().trim()
+            final String documento = (row.length > 4 && row[4] != null)
+                ? _normalizarId(row[4]!.value.toString())
                 : '';
-            String nombre = (row.length > 5 && row[5] != null)
+            final String nombre = (row.length > 5 && row[5] != null)
                 ? row[5]!.value.toString().trim()
                 : '';
-            String telefono = (row.length > 7 && row[7] != null)
+            final String telefono = (row.length > 7 && row[7] != null)
                 ? row[7]!.value.toString().trim()
                 : '';
 
             if (nombre.isEmpty || codigo.isEmpty) continue;
 
-            bool existe =
-                _estudiantes.any((e) => e.documento == documento) ||
-                nuevosEstudiantes.any((e) => e.documento == documento);
+            final bool existe =
+                _estudiantes.any(
+                  (e) =>
+                      (documento.isNotEmpty &&
+                          _normalizarId(e.documento) == documento) ||
+                      _normalizarId(e.codigo) == codigo,
+                ) ||
+                nuevosEstudiantes.any(
+                  (e) =>
+                      (documento.isNotEmpty && e.documento == documento) ||
+                      e.codigo == codigo,
+                );
 
             if (existe) {
               duplicadosOmitidos++;
@@ -1199,9 +1253,11 @@ class _EstadoGestionarEstudiantes extends State<GestionarEstudiantes> {
               }
             }
 
+            final String idEstable = _obtenerIdEstable(documento, codigo);
+
             nuevosEstudiantes.add(
               EstudianteModelo(
-                id: '',
+                id: idEstable,
                 codigo: codigo,
                 nombreCompleto: nombre,
                 correoInst: correo,
@@ -1370,8 +1426,13 @@ class _EstadoGestionarEstudiantes extends State<GestionarEstudiantes> {
               onPressed: guardandoModal
                   ? null
                   : () async {
-                      String nombre = controllerNombre.text.trim();
-                      String codigo = controllerCodigo.text.trim();
+                      final String nombre = controllerNombre.text.trim();
+                      final String codigo = _normalizarId(
+                        controllerCodigo.text,
+                      );
+                      final String documento = _normalizarId(
+                        controllerDocumento.text,
+                      );
                       String correo = controllerCorreo.text.trim();
 
                       if (nombre.isEmpty || codigo.isEmpty) {
@@ -1397,24 +1458,37 @@ class _EstadoGestionarEstudiantes extends State<GestionarEstudiantes> {
                       setModalState(() => guardandoModal = true);
 
                       try {
-                        EstudianteModelo estudianteActualizado =
-                            EstudianteModelo(
-                              id: estudiante.id,
-                              codigo: codigo,
-                              nombreCompleto: nombre,
-                              correoInst: correo,
-                              documento: controllerDocumento.text.trim(),
-                              telefono: controllerTelefono.text.trim(),
-                            );
+                        final String nuevoIdEstable = _obtenerIdEstable(
+                          documento,
+                          codigo,
+                        );
 
-                        if (widget.cursoId != null &&
-                            estudiante.id.isNotEmpty) {
-                          await FirebaseFirestore.instance
+                        final estudianteActualizado = EstudianteModelo(
+                          id: nuevoIdEstable,
+                          codigo: codigo,
+                          nombreCompleto: nombre,
+                          correoInst: correo,
+                          documento: documento,
+                          telefono: controllerTelefono.text.trim(),
+                        );
+
+                        if (widget.cursoId != null) {
+                          final estCol = FirebaseFirestore.instance
                               .collection('cursos')
                               .doc(widget.cursoId)
-                              .collection('estudiantes')
-                              .doc(estudiante.id)
-                              .update(estudianteActualizado.toMap());
+                              .collection('estudiantes');
+
+                          await estCol
+                              .doc(nuevoIdEstable)
+                              .set(
+                                estudianteActualizado.toMap(),
+                                SetOptions(merge: true),
+                              );
+
+                          if (estudiante.id.isNotEmpty &&
+                              estudiante.id != nuevoIdEstable) {
+                            await estCol.doc(estudiante.id).delete();
+                          }
                         }
 
                         if (mounted) {
@@ -1469,8 +1543,7 @@ class _EstadoGestionarEstudiantes extends State<GestionarEstudiantes> {
   void _mostrarDialogoEliminarTodos() {
     if (_estudiantes.isEmpty) return;
 
-    final TextEditingController confirmacionController =
-        TextEditingController();
+    final confirmacionController = TextEditingController();
     bool eliminando = false;
 
     showDialog(
@@ -1549,19 +1622,19 @@ class _EstadoGestionarEstudiantes extends State<GestionarEstudiantes> {
 
                       try {
                         if (widget.cursoId != null) {
-                          var snapshot = await FirebaseFirestore.instance
+                          final snapshot = await FirebaseFirestore.instance
                               .collection('cursos')
                               .doc(widget.cursoId)
                               .collection('estudiantes')
                               .get();
 
-                          var batch = FirebaseFirestore.instance.batch();
+                          final batch = FirebaseFirestore.instance.batch();
 
-                          for (var doc in snapshot.docs) {
+                          for (final doc in snapshot.docs) {
                             batch.delete(doc.reference);
                           }
 
-                          var cursoRef = FirebaseFirestore.instance
+                          final cursoRef = FirebaseFirestore.instance
                               .collection('cursos')
                               .doc(widget.cursoId);
                           batch.update(cursoRef, {'totalEstudiantes': 0});

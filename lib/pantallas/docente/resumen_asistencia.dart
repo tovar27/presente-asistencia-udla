@@ -1,11 +1,13 @@
-import 'package:flutter/material.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:flutter/material.dart';
+
+typedef EstudianteResumen = Map<String, dynamic>;
 
 class ResumenAsistenciaScreen extends StatefulWidget {
   final String cursoId;
   final String nombreAsignatura;
   final String salon;
-  final List<Map<String, dynamic>> estudiantes;
+  final List<EstudianteResumen> estudiantes;
   final Map<String, String> registroPrevio;
   final String sesionId;
 
@@ -25,7 +27,6 @@ class ResumenAsistenciaScreen extends StatefulWidget {
 }
 
 class _ResumenAsistenciaScreenState extends State<ResumenAsistenciaScreen> {
-  // Aquí guardaremos el estado final editable de la asistencia
   late Map<String, String> _estadoAsistencia;
   bool _isSaving = false;
   String _filtroActual = 'Todos';
@@ -33,17 +34,24 @@ class _ResumenAsistenciaScreenState extends State<ResumenAsistenciaScreen> {
   @override
   void initState() {
     super.initState();
-    _estadoAsistencia = Map.from(widget.registroPrevio);
+    _estadoAsistencia = {};
 
-    // Si algún estudiante no fue evaluado en las tarjetas, se marca como 'Pendiente'
-    for (var est in widget.estudiantes) {
-      if (!_estadoAsistencia.containsKey(est['id_firebase'])) {
-        _estadoAsistencia[est['id_firebase']] = 'Pendiente';
+    widget.registroPrevio.forEach((key, value) {
+      if (value == 'Justificado') {
+        _estadoAsistencia[key] = 'Excusa';
+      } else {
+        _estadoAsistencia[key] = value;
+      }
+    });
+
+    for (final est in widget.estudiantes) {
+      final String id = est['id_firebase'].toString();
+      if (!_estadoAsistencia.containsKey(id)) {
+        _estadoAsistencia[id] = 'Pendiente';
       }
     }
   }
 
-  // Lógica para el "Toque Corto" (Alterna entre Presente y Ausente)
   void _toqueCorto(String id) {
     setState(() {
       if (_estadoAsistencia[id] == 'Presente') {
@@ -54,15 +62,14 @@ class _ResumenAsistenciaScreenState extends State<ResumenAsistenciaScreen> {
     });
   }
 
-  // Lógica para el "Toque Largo" (Menú Avanzado)
   void _mostrarMenuAvanzado(String id, String nombre) {
     showModalBottomSheet(
       context: context,
-      backgroundColor: const Color(0xFF2B303A), // Color oscuro del menú
+      backgroundColor: const Color(0xFF2B303A),
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
       ),
-      builder: (context) {
+      builder: (modalContext) {
         return Padding(
           padding: const EdgeInsets.all(20.0),
           child: Column(
@@ -70,6 +77,7 @@ class _ResumenAsistenciaScreenState extends State<ResumenAsistenciaScreen> {
             children: [
               Text(
                 nombre,
+                textAlign: TextAlign.center,
                 style: const TextStyle(
                   color: Colors.white,
                   fontSize: 18,
@@ -81,19 +89,33 @@ class _ResumenAsistenciaScreenState extends State<ResumenAsistenciaScreen> {
                 mainAxisAlignment: MainAxisAlignment.spaceEvenly,
                 children: [
                   _botonOpcionMenu(
+                    modalContext,
                     id,
                     'Presente',
                     Icons.check_circle,
                     Colors.green,
                   ),
-                  _botonOpcionMenu(id, 'Ausente', Icons.cancel, Colors.red),
                   _botonOpcionMenu(
+                    modalContext,
+                    id,
+                    'Ausente',
+                    Icons.cancel,
+                    Colors.red,
+                  ),
+                  _botonOpcionMenu(
+                    modalContext,
                     id,
                     'Tarde',
                     Icons.watch_later,
                     Colors.orange,
                   ),
-                  _botonOpcionMenu(id, 'Excusa', Icons.assignment, Colors.grey),
+                  _botonOpcionMenu(
+                    modalContext,
+                    id,
+                    'Excusa',
+                    Icons.assignment,
+                    Colors.blueGrey.shade200,
+                  ),
                 ],
               ),
             ],
@@ -104,6 +126,7 @@ class _ResumenAsistenciaScreenState extends State<ResumenAsistenciaScreen> {
   }
 
   Widget _botonOpcionMenu(
+    BuildContext modalContext,
     String id,
     String estado,
     IconData icono,
@@ -112,12 +135,12 @@ class _ResumenAsistenciaScreenState extends State<ResumenAsistenciaScreen> {
     return GestureDetector(
       onTap: () {
         setState(() => _estadoAsistencia[id] = estado);
-        Navigator.pop(context);
+        Navigator.pop(modalContext);
       },
       child: Column(
         children: [
           CircleAvatar(
-            backgroundColor: color.withValues(alpha: 30),
+            backgroundColor: color.withValues(alpha: 0.18),
             child: Icon(icono, color: color),
           ),
           const SizedBox(height: 8),
@@ -130,48 +153,183 @@ class _ResumenAsistenciaScreenState extends State<ResumenAsistenciaScreen> {
     );
   }
 
-  // =============== LÓGICA DE FIREBASE (GUARDAR Y CONSOLIDAR) ===============
+  String _mapearEstadoFirestore(String estadoUi) {
+    switch (estadoUi) {
+      case 'Presente':
+        return 'presente';
+      case 'Tarde':
+        return 'retardo';
+      case 'Excusa':
+      case 'Justificado':
+        return 'justificado';
+      default:
+        return 'ausente';
+    }
+  }
+
   Future<void> _guardarYConsolidar() async {
+    final int pendientes = _estadoAsistencia.values
+        .where((e) => e == 'Pendiente')
+        .length;
+
+    if (pendientes > 0) {
+      final bool? confirmar = await showDialog<bool>(
+        context: context,
+        builder: (dialogContext) => AlertDialog(
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(16),
+          ),
+          title: const Text(
+            'Estudiantes pendientes',
+            style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
+          ),
+          content: Text(
+            'Hay $pendientes estudiante(s) marcados como Pendiente. Al consolidar la asistencia se registrarán automáticamente como Ausente. ¿Deseas continuar?',
+            style: const TextStyle(fontSize: 13),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dialogContext, false),
+              child: const Text(
+                'Revisar',
+                style: TextStyle(color: Colors.black54),
+              ),
+            ),
+            ElevatedButton(
+              style: ElevatedButton.styleFrom(
+                backgroundColor: const Color(0xFF00382A),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(10),
+                ),
+              ),
+              onPressed: () => Navigator.pop(dialogContext, true),
+              child: const Text(
+                'Consolidar',
+                style: TextStyle(
+                  color: Colors.white,
+                  fontWeight: FontWeight.bold,
+                ),
+              ),
+            ),
+          ],
+        ),
+      );
+
+      if (confirmar != true) return;
+    }
+
+    await _ejecutarConsolidacion();
+  }
+
+  Future<void> _ejecutarConsolidacion() async {
     setState(() => _isSaving = true);
     try {
-      // 1. Apuntamos al documento EXACTO que ya se creó al iniciar la clase
-      DocumentReference sesionRef = FirebaseFirestore.instance
+      final firestore = FirebaseFirestore.instance;
+      final DocumentReference sesionRef = firestore
           .collection('cursos')
           .doc(widget.cursoId)
           .collection('sesiones')
           .doc(widget.sesionId);
+      final CollectionReference asistenciasRef = sesionRef.collection(
+        'asistencias',
+      );
 
-      // 2. Usamos set con merge: true para ACTUALIZAR sin borrar lo que ya existía (ej. código QR)
-      await sesionRef.set({
-        'registrosAsistencia':
-            _estadoAsistencia, // { 'id_alumno' : 'Presente' }
-        'totalPresentes': _estadoAsistencia.values
-            .where((e) => e == 'Presente')
-            .length,
-        'totalAusentes': _estadoAsistencia.values
-            .where((e) => e == 'Ausente')
-            .length,
-        'totalTardes': _estadoAsistencia.values
-            .where((e) => e == 'Tarde')
-            .length,
-        'estado': 'finalizada', // Marcamos la sesión como cerrada
-      }, SetOptions(merge: true)); // ¡CLAVE PARA NO BORRAR DATOS PREVIOS!
+      final QuerySnapshot existentesSnap = await asistenciasRef.get();
+      final Map<String, Map<String, dynamic>> previosPorId = {};
+      for (final doc in existentesSnap.docs) {
+        previosPorId[doc.id.trim()] = doc.data() as Map<String, dynamic>? ?? {};
+      }
+
+      final WriteBatch batch = firestore.batch();
+      final Map<String, String> registroConsolidado = {};
+
+      int totalPresentes = 0;
+      int totalAusentes = 0;
+      int totalTardes = 0;
+      int totalExcusas = 0;
+
+      for (final est in widget.estudiantes) {
+        final String idEstudiante = est['id_firebase'].toString().trim();
+        final String nombre = est['nombre']?.toString() ?? 'Estudiante';
+        final String codigo = est['codigo']?.toString() ?? '';
+        final String documento = est['documento']?.toString() ?? idEstudiante;
+
+        final String estadoActual =
+            _estadoAsistencia[idEstudiante] ?? 'Pendiente';
+        final String estadoFinalUi = estadoActual == 'Pendiente'
+            ? 'Ausente'
+            : estadoActual;
+
+        registroConsolidado[idEstudiante] = estadoFinalUi;
+
+        if (estadoFinalUi == 'Presente') {
+          totalPresentes++;
+        } else if (estadoFinalUi == 'Tarde') {
+          totalTardes++;
+        } else if (estadoFinalUi == 'Excusa') {
+          totalExcusas++;
+        } else {
+          totalAusentes++;
+        }
+
+        final String estadoFirestore = _mapearEstadoFirestore(estadoFinalUi);
+        final Map<String, dynamic>? previo = previosPorId[idEstudiante];
+        final String estadoPrevioFirestore = (previo?['estado'] ?? '')
+            .toString()
+            .trim()
+            .toLowerCase();
+
+        final bool conservarMarcaPrevia =
+            previo != null && estadoPrevioFirestore == estadoFirestore;
+
+        final Map<String, dynamic> payloadAsistencia = {
+          'nombre': nombre,
+          'codigo': codigo,
+          'documento': documento,
+          'estado': estadoFirestore,
+        };
+
+        if (!conservarMarcaPrevia) {
+          payloadAsistencia['horaRegistro'] = FieldValue.serverTimestamp();
+          payloadAsistencia['metodo'] = 'lista_manual';
+        }
+
+        batch.set(
+          asistenciasRef.doc(idEstudiante),
+          payloadAsistencia,
+          SetOptions(merge: true),
+        );
+      }
+
+      batch.set(sesionRef, {
+        'registrosAsistencia': registroConsolidado,
+        'totalPresentes': totalPresentes,
+        'totalAusentes': totalAusentes,
+        'totalRetardos': totalTardes,
+        'totalTardes': totalTardes,
+        'totalJustificados': totalExcusas,
+        'totalMatriculados': widget.estudiantes.length,
+        'estado': 'finalizada',
+        'horaCierreReal': FieldValue.serverTimestamp(),
+      }, SetOptions(merge: true));
+
+      await batch.commit();
 
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
           content: Text('¡Asistencia consolidada con éxito!'),
-          backgroundColor: Colors.green,
+          backgroundColor: Color(0xFF00382A),
         ),
       );
 
-      // Cierra las pantallas y vuelve al inicio del profesor
       Navigator.popUntil(context, (route) => route.isFirst);
     } catch (e) {
+      if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text('Error al guardar: $e'),
-          backgroundColor: Colors.red,
+          backgroundColor: const Color(0xFFB3261E),
         ),
       );
       setState(() => _isSaving = false);
@@ -180,12 +338,19 @@ class _ResumenAsistenciaScreenState extends State<ResumenAsistenciaScreen> {
 
   @override
   Widget build(BuildContext context) {
-    int presentes = _estadoAsistencia.values
+    final int presentes = _estadoAsistencia.values
         .where((e) => e == 'Presente')
         .length;
-    int ausentes = _estadoAsistencia.values.where((e) => e == 'Ausente').length;
-    int tardes = _estadoAsistencia.values.where((e) => e == 'Tarde').length;
-    int pendientes = _estadoAsistencia.values
+    final int ausentes = _estadoAsistencia.values
+        .where((e) => e == 'Ausente')
+        .length;
+    final int tardes = _estadoAsistencia.values
+        .where((e) => e == 'Tarde')
+        .length;
+    final int excusas = _estadoAsistencia.values
+        .where((e) => e == 'Excusa')
+        .length;
+    final int pendientes = _estadoAsistencia.values
         .where((e) => e == 'Pendiente')
         .length;
 
@@ -228,7 +393,6 @@ class _ResumenAsistenciaScreenState extends State<ResumenAsistenciaScreen> {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        // Encabezado
                         Row(
                           mainAxisAlignment: MainAxisAlignment.spaceBetween,
                           crossAxisAlignment: CrossAxisAlignment.start,
@@ -237,7 +401,6 @@ class _ResumenAsistenciaScreenState extends State<ResumenAsistenciaScreen> {
                               child: Column(
                                 crossAxisAlignment: CrossAxisAlignment.start,
                                 children: [
-                                  // Nuevo texto verde arriba del título
                                   const Row(
                                     children: [
                                       Icon(
@@ -264,7 +427,7 @@ class _ResumenAsistenciaScreenState extends State<ResumenAsistenciaScreen> {
                                       fontWeight: FontWeight.bold,
                                       color: Color(0xFF0C1D36),
                                     ),
-                                  ), // Color oscuro original
+                                  ),
                                   const SizedBox(height: 4),
                                   Text(
                                     '${widget.nombreAsignatura} • ${widget.salon} • ${widget.estudiantes.length} matriculados',
@@ -277,13 +440,9 @@ class _ResumenAsistenciaScreenState extends State<ResumenAsistenciaScreen> {
                               ),
                             ),
                             const SizedBox(width: 16),
-
-                            // El nuevo icono de grupo de personas
                             const CircleAvatar(
                               radius: 20,
-                              backgroundColor: Color(
-                                0xFFBCECD4,
-                              ), // Verde claro de tu diseño
+                              backgroundColor: Color(0xFFBCECD4),
                               child: Icon(
                                 Icons.people,
                                 color: Color(0xFF00382A),
@@ -292,8 +451,6 @@ class _ResumenAsistenciaScreenState extends State<ResumenAsistenciaScreen> {
                           ],
                         ),
                         const SizedBox(height: 20),
-
-                        // Cajas de Estadísticas
                         Row(
                           children: [
                             _statBox(
@@ -330,8 +487,6 @@ class _ResumenAsistenciaScreenState extends State<ResumenAsistenciaScreen> {
                           ],
                         ),
                         const SizedBox(height: 20),
-
-                        // Banner Informativo
                         Container(
                           width: double.infinity,
                           padding: const EdgeInsets.all(12),
@@ -361,10 +516,6 @@ class _ResumenAsistenciaScreenState extends State<ResumenAsistenciaScreen> {
                           ),
                         ),
                         const SizedBox(height: 16),
-
-                        // ==========================================
-                        // NUEVA FILA DE FILTROS DESLIZABLES
-                        // ==========================================
                         SingleChildScrollView(
                           scrollDirection: Axis.horizontal,
                           child: Row(
@@ -397,6 +548,13 @@ class _ResumenAsistenciaScreenState extends State<ResumenAsistenciaScreen> {
                               ),
                               const SizedBox(width: 8),
                               _filtroChip(
+                                'Excusas',
+                                excusas,
+                                colorNumero: Colors.blueGrey,
+                                isSelected: _filtroActual == 'Excusas',
+                              ),
+                              const SizedBox(width: 8),
+                              _filtroChip(
                                 'Pendientes',
                                 pendientes,
                                 colorNumero: Colors.deepPurple,
@@ -406,10 +564,6 @@ class _ResumenAsistenciaScreenState extends State<ResumenAsistenciaScreen> {
                           ),
                         ),
                         const SizedBox(height: 24),
-
-                        // ==========================================
-                        // CUADRÍCULA DE ASISTENCIA (CONTROLADA POR FILTROS)
-                        // ==========================================
                         const Text(
                           'Distribución de Asistencia Rápida',
                           style: TextStyle(
@@ -418,14 +572,12 @@ class _ResumenAsistenciaScreenState extends State<ResumenAsistenciaScreen> {
                           ),
                         ),
                         const SizedBox(height: 16),
-
                         Builder(
                           builder: (context) {
-                            // Filtramos los estudiantes según el botón seleccionado arriba
-                            List<Map<String, dynamic>> estudiantesFiltrados =
+                            final List<EstudianteResumen> estudiantesFiltrados =
                                 widget.estudiantes.where((est) {
                                   if (_filtroActual == 'Todos') return true;
-                                  String estado =
+                                  final String estado =
                                       _estadoAsistencia[est['id_firebase']] ??
                                       'Pendiente';
                                   if (_filtroActual == 'Presentes' &&
@@ -438,6 +590,10 @@ class _ResumenAsistenciaScreenState extends State<ResumenAsistenciaScreen> {
                                   }
                                   if (_filtroActual == 'Tardes' &&
                                       estado == 'Tarde') {
+                                    return true;
+                                  }
+                                  if (_filtroActual == 'Excusas' &&
+                                      estado == 'Excusa') {
                                     return true;
                                   }
                                   if (_filtroActual == 'Pendientes' &&
@@ -471,19 +627,21 @@ class _ResumenAsistenciaScreenState extends State<ResumenAsistenciaScreen> {
                                   ),
                               itemCount: estudiantesFiltrados.length,
                               itemBuilder: (context, index) {
-                                var est = estudiantesFiltrados[index];
-                                String id = est['id_firebase'];
-                                String estado =
+                                final est = estudiantesFiltrados[index];
+                                final String id = est['id_firebase'].toString();
+                                final String estado =
                                     _estadoAsistencia[id] ?? 'Pendiente';
 
-                                String primerNombre = est['nombre']
+                                final String primerNombre = est['nombre']
                                     .toString()
                                     .split(' ')[0];
 
                                 return GestureDetector(
                                   onTap: () => _toqueCorto(id),
-                                  onLongPress: () =>
-                                      _mostrarMenuAvanzado(id, est['nombre']),
+                                  onLongPress: () => _mostrarMenuAvanzado(
+                                    id,
+                                    est['nombre'].toString(),
+                                  ),
                                   child: Column(
                                     children: [
                                       Stack(
@@ -495,7 +653,7 @@ class _ResumenAsistenciaScreenState extends State<ResumenAsistenciaScreen> {
                                               estado,
                                             ),
                                             child: Text(
-                                              est['iniciales'],
+                                              est['iniciales'].toString(),
                                               style: TextStyle(
                                                 color: _getColorTexto(estado),
                                                 fontWeight: FontWeight.bold,
@@ -533,11 +691,7 @@ class _ResumenAsistenciaScreenState extends State<ResumenAsistenciaScreen> {
                             );
                           },
                         ),
-
-                        const SizedBox(height: 30),
-                        const SizedBox(height: 24),
-
-                        // Leyenda final
+                        const SizedBox(height: 36),
                         const Text(
                           'Convenciones de Asistencia',
                           style: TextStyle(
@@ -552,7 +706,7 @@ class _ResumenAsistenciaScreenState extends State<ResumenAsistenciaScreen> {
                           decoration: BoxDecoration(
                             color: const Color(0xFFF4F7FC),
                             borderRadius: BorderRadius.circular(10),
-                          ), // Azul clarito
+                          ),
                           child: const Column(
                             children: [
                               Row(
@@ -602,7 +756,7 @@ class _ResumenAsistenciaScreenState extends State<ResumenAsistenciaScreen> {
                                   SizedBox(width: 8),
                                   Expanded(
                                     child: Text(
-                                      'Retardo justificado',
+                                      'Retardo / Tarde',
                                       style: TextStyle(
                                         fontSize: 12,
                                         color: Color(0xFF2B5B84),
@@ -610,8 +764,6 @@ class _ResumenAsistenciaScreenState extends State<ResumenAsistenciaScreen> {
                                       ),
                                     ),
                                   ),
-
-                                  // ¡AQUÍ ESTÁ EL CAMBIO DE COLOR A MORADO!
                                   Icon(
                                     Icons.circle,
                                     color: Colors.deepPurple,
@@ -631,10 +783,7 @@ class _ResumenAsistenciaScreenState extends State<ResumenAsistenciaScreen> {
                                 ],
                               ),
                               SizedBox(height: 12),
-                              Divider(
-                                color: Colors.black12,
-                                height: 1,
-                              ), // Línea separadora
+                              Divider(color: Colors.black12, height: 1),
                               SizedBox(height: 12),
                               Row(
                                 children: [
@@ -648,10 +797,9 @@ class _ResumenAsistenciaScreenState extends State<ResumenAsistenciaScreen> {
                                     ),
                                   ),
                                   SizedBox(width: 8),
-                                  // ¡AQUÍ ESTÁ EL EXPANDED PARA QUITAR LA CINTA DE PELIGRO!
                                   Expanded(
                                     child: Text(
-                                      'Excusa médica / justificación solicitada (en revisión)',
+                                      'Excusa médica / justificación aprobada',
                                       style: TextStyle(
                                         fontSize: 12,
                                         color: Color(0xFF2B5B84),
@@ -668,15 +816,13 @@ class _ResumenAsistenciaScreenState extends State<ResumenAsistenciaScreen> {
                     ),
                   ),
                 ),
-
-                // Botón Guardar Final
                 Container(
                   padding: const EdgeInsets.all(20),
                   decoration: BoxDecoration(
                     color: Colors.white,
                     boxShadow: [
                       BoxShadow(
-                        color: Colors.black.withValues(alpha: 0.1),
+                        color: Colors.black.withValues(alpha: 0.05),
                         blurRadius: 10,
                         offset: const Offset(0, -5),
                       ),
@@ -725,7 +871,6 @@ class _ResumenAsistenciaScreenState extends State<ResumenAsistenciaScreen> {
     );
   }
 
-  // Funciones auxiliares de diseño
   Widget _statBox(
     String label,
     int count,
@@ -814,7 +959,6 @@ class _ResumenAsistenciaScreenState extends State<ResumenAsistenciaScreen> {
     return _getColorTexto(estado);
   }
 
-  // Función para construir los botones de filtro ovalados
   Widget _filtroChip(
     String texto,
     int cantidad, {
@@ -824,7 +968,7 @@ class _ResumenAsistenciaScreenState extends State<ResumenAsistenciaScreen> {
     return GestureDetector(
       onTap: () {
         setState(() {
-          _filtroActual = texto; // Cambiamos el filtro activo
+          _filtroActual = texto;
         });
       },
       child: Container(
