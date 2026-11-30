@@ -1,6 +1,5 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
-import 'package:geolocator/geolocator.dart';
 
 class ResultadoAsistencia {
   final bool exito;
@@ -19,16 +18,11 @@ class ResultadoAsistencia {
 }
 
 class ServicioAsistencia {
-  // Coordenadas centrales Campus Porvenir - Universidad de la Amazonia (Florencia)
-  static const double _latitudCampus = 1.6202;
-  static const double _longitudCampus = -75.6062;
-  static const double _radioMaximoMetros = 180.0;
-
   static String _normalizarCodigo(String valor) {
     return valor.replaceAll(RegExp(r'[^0-9A-Za-z]'), '').toUpperCase();
   }
 
-  /// Valida sesión en vivo, código QR/Token, perímetro GPS y duplicados,
+  /// Valida sesión en vivo, código QR/Token y duplicados,
   /// registrando el documento en cursos/{cursoId}/sesiones/{sesionId}/asistencias/{documento}.
   static Future<ResultadoAsistencia> registrarAsistencia({
     required String cursoId,
@@ -80,31 +74,10 @@ class ServicioAsistencia {
         );
       }
 
-      // 2. Verificar configuración del curso (requiereGPS)
+      // 2. Consultar estado en vivo de la sesión (evita códigos rotados o clases cerradas)
       final DocumentReference cursoRef = FirebaseFirestore.instance
           .collection('cursos')
           .doc(cursoId);
-      final DocumentSnapshot cursoSnap = await cursoRef.get();
-      final Map<String, dynamic> datosCurso = cursoSnap.exists
-          ? (cursoSnap.data() as Map<String, dynamic>)
-          : {};
-      final bool requiereGPS = datosCurso['requiereGPS'] is bool
-          ? datosCurso['requiereGPS'] as bool
-          : true;
-
-      Map<String, dynamic> infoGPS = {
-        'requerido': requiereGPS,
-        'verificado': !requiereGPS,
-      };
-
-      if (requiereGPS) {
-        final ResultadoAsistencia? errorGPS = await _validarPerimetroGPS(
-          infoGPS,
-        );
-        if (errorGPS != null) return errorGPS;
-      }
-
-      // 3. Consultar estado en vivo de la sesión (evita códigos rotados o clases cerradas)
       final DocumentReference sesionRef = cursoRef
           .collection('sesiones')
           .doc(sesionId);
@@ -137,7 +110,7 @@ class ServicioAsistencia {
         );
       }
 
-      // 4. Validar coincidencia exacta normalizada entre QR y Token de 6 dígitos
+      // 3. Validar coincidencia exacta normalizada entre QR y Token de 6 dígitos
       final String codigoReal = _normalizarCodigo(
         (datosSesion['codigoQR'] ?? '').toString(),
       );
@@ -150,7 +123,7 @@ class ServicioAsistencia {
         );
       }
 
-      // 5. Bloquear duplicados usando el documento del estudiante como ID
+      // 4. Bloquear duplicados usando el documento del estudiante como ID
       final DocumentReference asistenciaRef = sesionRef
           .collection('asistencias')
           .doc(documento);
@@ -163,7 +136,7 @@ class ServicioAsistencia {
         );
       }
 
-      // 6. Calcular puntualidad ('presente' vs 'retardo') según tolerancia
+      // 5. Calcular puntualidad ('presente' vs 'retardo') según tolerancia
       final DateTime ahora = DateTime.now();
       final int toleranciaMin = (datosSesion['tolerancia'] is num)
           ? (datosSesion['tolerancia'] as num).toInt()
@@ -179,7 +152,7 @@ class ServicioAsistencia {
 
       final String estadoFinal = fueRetardo ? 'retardo' : 'presente';
 
-      // 7. Guardar registro compatible con el monitoreo en vivo del Docente
+      // 6. Guardar registro compatible con el monitoreo en vivo del Docente
       await asistenciaRef.set({
         'uid': usuario.uid,
         'documento': documento,
@@ -190,7 +163,6 @@ class ServicioAsistencia {
         'metodo': metodo,
         'horaRegistro': FieldValue.serverTimestamp(),
         'horaMarcacion': FieldValue.serverTimestamp(),
-        'validacionGPS': infoGPS,
       });
 
       return ResultadoAsistencia(
@@ -211,64 +183,6 @@ class ServicioAsistencia {
       return const ResultadoAsistencia(
         exito: false,
         mensaje: 'Ocurrió un error inesperado al validar la asistencia.',
-      );
-    }
-  }
-
-  static Future<ResultadoAsistencia?> _validarPerimetroGPS(
-    Map<String, dynamic> infoGPS,
-  ) async {
-    try {
-      final bool servicioActivo = await Geolocator.isLocationServiceEnabled();
-      if (!servicioActivo) {
-        return const ResultadoAsistencia(
-          exito: false,
-          mensaje: 'Activa el GPS de tu dispositivo para registrar asistencia.',
-        );
-      }
-
-      LocationPermission permiso = await Geolocator.checkPermission();
-      if (permiso == LocationPermission.denied) {
-        permiso = await Geolocator.requestPermission();
-      }
-
-      if (permiso == LocationPermission.denied ||
-          permiso == LocationPermission.deniedForever) {
-        return const ResultadoAsistencia(
-          exito: false,
-          mensaje: 'Permiso de ubicación denegado. Habilítalo para validar asistencia en campus.',
-        );
-      }
-
-      final Position posicion = await Geolocator.getCurrentPosition(
-        locationSettings: const LocationSettings(
-          accuracy: LocationAccuracy.high,
-          timeLimit: Duration(seconds: 8),
-        ),
-      );
-
-      final double distancia = Geolocator.distanceBetween(
-        posicion.latitude,
-        posicion.longitude,
-        _latitudCampus,
-        _longitudCampus,
-      );
-
-      if (distancia > _radioMaximoMetros) {
-        return ResultadoAsistencia(
-          exito: false,
-          mensaje:
-              'Estás a ${distancia.round()}m del Campus Florencia (máximo permitido: 150m).',
-        );
-      }
-
-      infoGPS['verificado'] = true;
-      infoGPS['distanciaMetros'] = double.parse(distancia.toStringAsFixed(1));
-      return null;
-    } catch (_) {
-      return const ResultadoAsistencia(
-        exito: false,
-        mensaje: 'No se pudo obtener tu ubicación GPS. Intenta nuevamente o usa el respaldo.',
       );
     }
   }

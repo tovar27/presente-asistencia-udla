@@ -13,7 +13,7 @@ class HomeDocente extends StatefulWidget {
 }
 
 class _EstadoHomeDocente extends State<HomeDocente> {
-  int _diaSeleccionado = 0; // 0 = Lunes ... 6 = Domingo
+  int _diaSeleccionado = 0; // 0 = Lunes, 1 = Martes, etc.
   final Color _colorTema = const Color(0xFF00382A);
 
   late DateTime _fechaLunesActual;
@@ -58,12 +58,15 @@ class _EstadoHomeDocente extends State<HomeDocente> {
 
   void _calcularSemanaActual() {
     final DateTime hoy = DateTime.now();
+    int diaSemana = hoy.weekday;
+    if (diaSemana == 7) diaSemana = 1;
+
     _fechaLunesActual = DateTime(
       hoy.year,
       hoy.month,
       hoy.day,
-    ).subtract(Duration(days: hoy.weekday - 1));
-    _diaSeleccionado = hoy.weekday - 1;
+    ).subtract(Duration(days: diaSemana - 1));
+    _diaSeleccionado = hoy.weekday == 7 ? 0 : hoy.weekday - 1;
   }
 
   bool _esMismaFecha(DateTime a, DateTime b) {
@@ -114,13 +117,14 @@ class _EstadoHomeDocente extends State<HomeDocente> {
   }
 
   bool _estaEnClase(String horarioCurso) {
-    if (horarioCurso.isEmpty || !horarioCurso.contains('-')) return false;
+    final String rangoHorario = horarioCurso.split('(').first.trim();
+    if (rangoHorario.isEmpty || !rangoHorario.contains('-')) return false;
 
     try {
       final DateTime ahora = DateTime.now();
       final double horaActualDecimal = ahora.hour + (ahora.minute / 60.0);
 
-      final List<String> partes = horarioCurso.split('-');
+      final List<String> partes = rangoHorario.split('-');
       final double inicioDec = _convertirHoraADecimal(partes[0]);
       double finDec = _convertirHoraADecimal(partes[1]);
 
@@ -134,10 +138,18 @@ class _EstadoHomeDocente extends State<HomeDocente> {
     }
   }
 
-  double _calcularDuracionHoras(String horarioCurso) {
-    if (horarioCurso.isEmpty || !horarioCurso.contains('-')) return 2.0;
+  double _calcularDuracionHoras(Map<String, dynamic> datosCurso) {
+    if (datosCurso['horasPorSesion'] is num &&
+        (datosCurso['horasPorSesion'] as num) > 0) {
+      return (datosCurso['horasPorSesion'] as num).toDouble();
+    }
+
+    final String horarioCurso = datosCurso['horario']?.toString() ?? '';
+    final String rangoHorario = horarioCurso.split('(').first.trim();
+    if (rangoHorario.isEmpty || !rangoHorario.contains('-')) return 2.0;
+
     try {
-      final List<String> partes = horarioCurso.split('-');
+      final List<String> partes = rangoHorario.split('-');
       final double inicioDec = _convertirHoraADecimal(partes[0]);
       double finDec = _convertirHoraADecimal(partes[1]);
       if (inicioDec > finDec && finDec < 12) {
@@ -180,163 +192,8 @@ class _EstadoHomeDocente extends State<HomeDocente> {
     return 0;
   }
 
-  void _abrirSelectorSesionExtraordinaria(
-    List<QueryDocumentSnapshot> todosLosCursos,
-  ) {
-    if (todosLosCursos.isEmpty) {
-      ScaffoldMessenger.of(context)
-        ..hideCurrentSnackBar()
-        ..showSnackBar(
-          const SnackBar(
-            content: Text('Aún no tienes asignaturas registradas.'),
-          ),
-        );
-      return;
-    }
-
-    showModalBottomSheet(
-      context: context,
-      backgroundColor: Colors.white,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
-      ),
-      builder: (sheetContext) {
-        return SafeArea(
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(20, 16, 20, 20),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  children: [
-                    Icon(Icons.bolt_rounded, color: _colorTema, size: 22),
-                    const SizedBox(width: 8),
-                    const Expanded(
-                      child: Text(
-                        'Citar Sesión Extraordinaria',
-                        style: TextStyle(
-                          fontSize: 17,
-                          fontWeight: FontWeight.bold,
-                          color: Colors.black87,
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 6),
-                const Text(
-                  'Selecciona la asignatura para abrir el registro de asistencia hoy:',
-                  style: TextStyle(fontSize: 12, color: Colors.black54),
-                ),
-                const SizedBox(height: 16),
-                Flexible(
-                  child: ListView.separated(
-                    shrinkWrap: true,
-                    itemCount: todosLosCursos.length,
-                    separatorBuilder: (_, _) => const SizedBox(height: 10),
-                    itemBuilder: (_, index) {
-                      final doc = todosLosCursos[index];
-                      final datos = doc.data() as Map<String, dynamic>? ?? {};
-                      final String titulo =
-                          datos['nombreAsignatura']?.toString() ?? 'Sin nombre';
-                      final String grupo = datos['grupo']?.toString() ?? 'N/A';
-                      final String codigo =
-                          datos['codigo']?.toString() ?? 'N/A';
-                      final String salon =
-                          datos['salon']?.toString() ?? 'Sin salón';
-                      final String horario =
-                          datos['horario']?.toString() ??
-                          'Sesión extraordinaria';
-
-                      return InkWell(
-                        borderRadius: BorderRadius.circular(12),
-                        onTap: () {
-                          Navigator.pop(sheetContext);
-                          Navigator.push(
-                            context,
-                            MaterialPageRoute(
-                              builder: (_) => ActivarClase(
-                                cursoId: doc.id,
-                                titulo: titulo,
-                                grupo: grupo,
-                                horario: horario,
-                                salon: salon,
-                              ),
-                            ),
-                          );
-                        },
-                        child: Container(
-                          padding: const EdgeInsets.all(14),
-                          decoration: BoxDecoration(
-                            color: const Color(0xFFF4F6F9),
-                            borderRadius: BorderRadius.circular(12),
-                          ),
-                          child: Row(
-                            children: [
-                              Container(
-                                padding: const EdgeInsets.all(8),
-                                decoration: BoxDecoration(
-                                  color: const Color(0xFFE8F5EE),
-                                  borderRadius: BorderRadius.circular(10),
-                                ),
-                                child: Icon(
-                                  Icons.qr_code_2_rounded,
-                                  color: _colorTema,
-                                  size: 20,
-                                ),
-                              ),
-                              const SizedBox(width: 12),
-                              Expanded(
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    Text(
-                                      titulo,
-                                      style: const TextStyle(
-                                        fontSize: 14,
-                                        fontWeight: FontWeight.bold,
-                                        color: Colors.black87,
-                                      ),
-                                    ),
-                                    const SizedBox(height: 2),
-                                    Text(
-                                      '$grupo • $codigo • $salon',
-                                      style: const TextStyle(
-                                        fontSize: 11,
-                                        color: Colors.black54,
-                                      ),
-                                      overflow: TextOverflow.ellipsis,
-                                    ),
-                                  ],
-                                ),
-                              ),
-                              Icon(
-                                Icons.arrow_forward_ios_rounded,
-                                size: 14,
-                                color: _colorTema,
-                              ),
-                            ],
-                          ),
-                        ),
-                      );
-                    },
-                  ),
-                ),
-              ],
-            ),
-          ),
-        );
-      },
-    );
-  }
-
   @override
   Widget build(BuildContext context) {
-    if (_fechaLunesActual.weekday != DateTime.monday) {
-      _calcularSemanaActual();
-    }
-
     return Scaffold(
       backgroundColor: Colors.transparent,
       appBar: _construirAppBar(),
@@ -514,24 +371,17 @@ class _EstadoHomeDocente extends State<HomeDocente> {
         ),
         const SizedBox(height: 12),
         Row(
-          children: List.generate(7, (index) {
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          children: List.generate(6, (index) {
             final DateTime fechaDia = _fechaLunesActual.add(
               Duration(days: index),
             );
             final bool esHoy = _esMismaFecha(fechaDia, DateTime.now());
-            return Expanded(
-              child: Padding(
-                padding: EdgeInsets.only(
-                  left: index == 0 ? 0 : 2.5,
-                  right: index == 6 ? 0 : 2.5,
-                ),
-                child: _construirDiaCalendario(
-                  index,
-                  _etiquetasDias[index],
-                  '${fechaDia.day}',
-                  esHoy: esHoy,
-                ),
-              ),
+            return _construirDiaCalendario(
+              index,
+              _etiquetasDias[index],
+              '${fechaDia.day}',
+              esHoy: esHoy,
             );
           }),
         ),
@@ -551,10 +401,11 @@ class _EstadoHomeDocente extends State<HomeDocente> {
       onTap: () => setState(() => _diaSeleccionado = indice),
       child: AnimatedContainer(
         duration: const Duration(milliseconds: 200),
+        width: 48,
         padding: const EdgeInsets.symmetric(vertical: 12),
         decoration: BoxDecoration(
           color: estaSeleccionado ? _colorTema : const Color(0xFFF4F6F9),
-          borderRadius: BorderRadius.circular(14),
+          borderRadius: BorderRadius.circular(16),
           boxShadow: estaSeleccionado
               ? [
                   BoxShadow(
@@ -570,7 +421,7 @@ class _EstadoHomeDocente extends State<HomeDocente> {
             Text(
               diaSemana,
               style: TextStyle(
-                fontSize: 9,
+                fontSize: 10,
                 fontWeight: FontWeight.bold,
                 color: estaSeleccionado ? Colors.white70 : Colors.black54,
               ),
@@ -579,7 +430,7 @@ class _EstadoHomeDocente extends State<HomeDocente> {
             Text(
               numeroDia,
               style: TextStyle(
-                fontSize: 16,
+                fontSize: 18,
                 fontWeight: FontWeight.bold,
                 color: estaSeleccionado ? Colors.white : Colors.black87,
               ),
@@ -631,19 +482,14 @@ class _EstadoHomeDocente extends State<HomeDocente> {
         }
 
         final String diaFiltro = _nombresDiasBD[_diaSeleccionado];
-        final List<QueryDocumentSnapshot> todosLosCursos =
-            snapshot.data?.docs ?? [];
-        final List<QueryDocumentSnapshot> cursosDelDia = [];
-        final List<QueryDocumentSnapshot> cursosOtrosDias = [];
+        List<QueryDocumentSnapshot> cursosDelDia = [];
 
-        for (final doc in todosLosCursos) {
-          final datos = doc.data() as Map<String, dynamic>? ?? {};
-          final List<dynamic> dias = datos['diasSemana'] ?? [];
-          if (dias.contains(diaFiltro)) {
-            cursosDelDia.add(doc);
-          } else {
-            cursosOtrosDias.add(doc);
-          }
+        if (snapshot.hasData) {
+          cursosDelDia = snapshot.data!.docs.where((doc) {
+            final datos = doc.data() as Map<String, dynamic>? ?? {};
+            final List<dynamic> dias = datos['diasSemana'] ?? [];
+            return dias.contains(diaFiltro);
+          }).toList();
         }
 
         int totalEstudiantesHoy = 0;
@@ -652,19 +498,12 @@ class _EstadoHomeDocente extends State<HomeDocente> {
         for (final doc in cursosDelDia) {
           final datos = doc.data() as Map<String, dynamic>? ?? {};
           totalEstudiantesHoy += _leerEnteroSeguro(datos['totalEstudiantes']);
-          totalHorasHoy += _calcularDuracionHoras(
-            datos['horario']?.toString() ?? '',
-          );
+          totalHorasHoy += _calcularDuracionHoras(datos);
         }
 
         final String textoHoras = totalHorasHoy % 1 == 0
             ? '${totalHorasHoy.toInt()}h'
             : '${totalHorasHoy.toStringAsFixed(1)}h';
-
-        final DateTime fechaSeleccionada = _fechaLunesActual.add(
-          Duration(days: _diaSeleccionado),
-        );
-        final bool esHoyReal = _esMismaFecha(fechaSeleccionada, DateTime.now());
 
         return Column(
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -676,33 +515,7 @@ class _EstadoHomeDocente extends State<HomeDocente> {
             const SizedBox(height: 24),
             _construirEncabezadoCursos(cursosDelDia.length),
             const SizedBox(height: 16),
-            _construirListaCursosDinamica(
-              cursosDelDia,
-              cursosOtrosDias: cursosOtrosDias,
-            ),
-            if (esHoyReal && todosLosCursos.isNotEmpty) ...[
-              const SizedBox(height: 8),
-              SizedBox(
-                width: double.infinity,
-                child: OutlinedButton.icon(
-                  onPressed: () =>
-                      _abrirSelectorSesionExtraordinaria(todosLosCursos),
-                  icon: const Icon(Icons.bolt_rounded, size: 18),
-                  label: const Text(
-                    'Citar Sesión Extraordinaria Hoy',
-                    style: TextStyle(fontWeight: FontWeight.bold),
-                  ),
-                  style: OutlinedButton.styleFrom(
-                    foregroundColor: _colorTema,
-                    side: BorderSide(color: _colorTema, width: 1.4),
-                    padding: const EdgeInsets.symmetric(vertical: 13),
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(12),
-                    ),
-                  ),
-                ),
-              ),
-            ],
+            _construirListaCursosDinamica(cursosDelDia),
           ],
         );
       },
@@ -868,186 +681,140 @@ class _EstadoHomeDocente extends State<HomeDocente> {
     );
   }
 
-  Widget _construirItemCursoConSesiones(
-    QueryDocumentSnapshot doc, {
-    required DateTime fechaSeleccionada,
-    required bool esHoyReal,
-    required bool esCursoProgramadoDelDia,
-  }) {
-    final datos = doc.data() as Map<String, dynamic>? ?? {};
-    final String horarioText = datos['horario']?.toString() ?? 'Sin horario';
-    final int totalEstudiantesInt = _leerEnteroSeguro(
-      datos['totalEstudiantes'],
-    );
-    final bool claseActivaPorTiempo =
-        esCursoProgramadoDelDia && esHoyReal && _estaEnClase(horarioText);
+  Widget _construirListaCursosDinamica(List<QueryDocumentSnapshot> cursos) {
+    if (cursos.isEmpty) {
+      return Container(
+        padding: const EdgeInsets.all(32),
+        alignment: Alignment.center,
+        child: const Text(
+          'No tienes clases programadas para este día en la base de datos.',
+          textAlign: TextAlign.center,
+          style: TextStyle(color: Colors.black45),
+        ),
+      );
+    }
 
-    return StreamBuilder<QuerySnapshot>(
-      stream: FirebaseFirestore.instance
-          .collection('cursos')
-          .doc(doc.id)
-          .collection('sesiones')
-          .snapshots(),
-      builder: (context, snapshot) {
-        bool estaFinalizadaHoy = false;
-        String? sesionActivaId;
-
-        if (snapshot.hasData && snapshot.data!.docs.isNotEmpty) {
-          for (final sesionDoc in snapshot.data!.docs) {
-            final dataSesion = sesionDoc.data() as Map<String, dynamic>? ?? {};
-
-            if (!_sesionCorrespondeAFecha(
-              sesionDoc.id,
-              dataSesion,
-              fechaSeleccionada,
-            )) {
-              continue;
-            }
-
-            final String estado = (dataSesion['estado'] ?? '')
-                .toString()
-                .trim()
-                .toLowerCase();
-
-            if (estado == 'activa' || estado == 'pausado') {
-              sesionActivaId = sesionDoc.id;
-            } else if (estado == 'finalizada') {
-              estaFinalizadaHoy = true;
-            }
-          }
-        }
-
-        if (!esCursoProgramadoDelDia &&
-            sesionActivaId == null &&
-            !estaFinalizadaHoy) {
-          return const SizedBox.shrink();
-        }
-
-        if (sesionActivaId != null && esHoyReal) {
-          return Padding(
-            padding: const EdgeInsets.only(bottom: 16.0),
-            child: _construirTarjetaActiva(
-              cursoId: doc.id,
-              sesionId: sesionActivaId,
-              grupo: datos['grupo']?.toString() ?? 'N/A',
-              codigo: datos['codigo']?.toString() ?? 'N/A',
-              titulo: datos['nombreAsignatura']?.toString() ?? 'Sin nombre',
-              aula: datos['salon']?.toString() ?? 'Sin salón',
-              bloque: datos['bloque']?.toString() ?? '',
-              horario: horarioText,
-              totalEstudiantes: totalEstudiantesInt,
-            ),
-          );
-        } else if (estaFinalizadaHoy) {
-          return Padding(
-            padding: const EdgeInsets.only(bottom: 16.0),
-            child: _construirTarjetaNormal(
-              cursoId: doc.id,
-              grupo: datos['grupo']?.toString() ?? 'N/A',
-              codigo: datos['codigo']?.toString() ?? 'N/A',
-              titulo: datos['nombreAsignatura']?.toString() ?? 'Sin nombre',
-              iconoEstado: Icons.check_circle_outline,
-              textoEstado: 'Finalizada',
-              colorFondoEstado: const Color(0xFFE8F5EE),
-              colorTextoEstado: const Color(0xFF00382A),
-              aula: datos['salon']?.toString() ?? 'Sin salón',
-              bloque: datos['bloque']?.toString() ?? '',
-              horario: horarioText,
-              tiempoFaltante: 'Clase completada',
-              estudiantes: totalEstudiantesInt.toString(),
-              permitirActivarHoy: false,
-            ),
-          );
-        } else if (claseActivaPorTiempo) {
-          return Padding(
-            padding: const EdgeInsets.only(bottom: 16.0),
-            child: _construirTarjetaActiva(
-              cursoId: doc.id,
-              sesionId: null,
-              grupo: datos['grupo']?.toString() ?? 'N/A',
-              codigo: datos['codigo']?.toString() ?? 'N/A',
-              titulo: datos['nombreAsignatura']?.toString() ?? 'Sin nombre',
-              aula: datos['salon']?.toString() ?? 'Sin salón',
-              bloque: datos['bloque']?.toString() ?? '',
-              horario: horarioText,
-              totalEstudiantes: totalEstudiantesInt,
-            ),
-          );
-        } else {
-          return Padding(
-            padding: const EdgeInsets.only(bottom: 16.0),
-            child: _construirTarjetaNormal(
-              cursoId: doc.id,
-              grupo: datos['grupo']?.toString() ?? 'N/A',
-              codigo: datos['codigo']?.toString() ?? 'N/A',
-              titulo: datos['nombreAsignatura']?.toString() ?? 'Sin nombre',
-              iconoEstado: Icons.access_time,
-              textoEstado: 'Programada',
-              colorFondoEstado: const Color(0xFFEFF0FB),
-              colorTextoEstado: const Color(0xFF5C5C96),
-              aula: datos['salon']?.toString() ?? 'Sin salón',
-              bloque: datos['bloque']?.toString() ?? '',
-              horario: horarioText,
-              tiempoFaltante: 'Pendiente',
-              estudiantes: totalEstudiantesInt.toString(),
-              permitirActivarHoy: esHoyReal,
-            ),
-          );
-        }
-      },
-    );
-  }
-
-  Widget _construirListaCursosDinamica(
-    List<QueryDocumentSnapshot> cursosDelDia, {
-    required List<QueryDocumentSnapshot> cursosOtrosDias,
-  }) {
     final DateTime fechaSeleccionada = _fechaLunesActual.add(
       Duration(days: _diaSeleccionado),
     );
     final bool esHoyReal = _esMismaFecha(fechaSeleccionada, DateTime.now());
 
     return Column(
-      children: [
-        ...cursosOtrosDias.map(
-          (doc) => _construirItemCursoConSesiones(
-            doc,
-            fechaSeleccionada: fechaSeleccionada,
-            esHoyReal: esHoyReal,
-            esCursoProgramadoDelDia: false,
-          ),
-        ),
-        if (cursosDelDia.isEmpty)
-          Container(
-            margin: const EdgeInsets.only(bottom: 16),
-            padding: const EdgeInsets.all(28),
-            decoration: BoxDecoration(
-              color: Colors.white,
-              borderRadius: BorderRadius.circular(16),
-            ),
-            alignment: Alignment.center,
-            child: Text(
-              esHoyReal
-                  ? 'No tienes clases regulares programadas para hoy. Si deseas llamar a clase, usa "Citar Sesión Extraordinaria Hoy".'
-                  : 'No tienes clases programadas para este día en la base de datos.',
-              textAlign: TextAlign.center,
-              style: const TextStyle(
-                color: Colors.black54,
-                fontSize: 13,
-                height: 1.4,
-              ),
-            ),
-          )
-        else
-          ...cursosDelDia.map(
-            (doc) => _construirItemCursoConSesiones(
-              doc,
-              fechaSeleccionada: fechaSeleccionada,
-              esHoyReal: esHoyReal,
-              esCursoProgramadoDelDia: true,
-            ),
-          ),
-      ],
+      children: cursos.map((doc) {
+        final datos = doc.data() as Map<String, dynamic>? ?? {};
+
+        final String horarioText =
+            datos['horario']?.toString() ?? 'Sin horario';
+        final int totalEstudiantesInt = _leerEnteroSeguro(
+          datos['totalEstudiantes'],
+        );
+        final bool claseActivaPorTiempo =
+            esHoyReal && _estaEnClase(horarioText);
+
+        return StreamBuilder<QuerySnapshot>(
+          stream: FirebaseFirestore.instance
+              .collection('cursos')
+              .doc(doc.id)
+              .collection('sesiones')
+              .snapshots(),
+          builder: (context, snapshot) {
+            bool estaFinalizadaHoy = false;
+            String? sesionActivaId;
+
+            if (snapshot.hasData && snapshot.data!.docs.isNotEmpty) {
+              for (final sesionDoc in snapshot.data!.docs) {
+                final dataSesion =
+                    sesionDoc.data() as Map<String, dynamic>? ?? {};
+
+                if (!_sesionCorrespondeAFecha(
+                  sesionDoc.id,
+                  dataSesion,
+                  fechaSeleccionada,
+                )) {
+                  continue;
+                }
+
+                final String estado = (dataSesion['estado'] ?? '')
+                    .toString()
+                    .trim()
+                    .toLowerCase();
+
+                if (estado == 'activa') {
+                  sesionActivaId = sesionDoc.id;
+                } else if (estado == 'finalizada') {
+                  estaFinalizadaHoy = true;
+                }
+              }
+            }
+
+            if (sesionActivaId != null && esHoyReal) {
+              return Padding(
+                padding: const EdgeInsets.only(bottom: 16.0),
+                child: _construirTarjetaActiva(
+                  cursoId: doc.id,
+                  sesionId: sesionActivaId,
+                  grupo: datos['grupo']?.toString() ?? 'Grupo A',
+                  titulo: datos['nombreAsignatura']?.toString() ?? 'Sin nombre',
+                  aula: datos['salon']?.toString() ?? 'Sin salón',
+                  bloque: datos['bloque']?.toString() ?? '',
+                  horario: horarioText,
+                  totalEstudiantes: totalEstudiantesInt,
+                ),
+              );
+            } else if (estaFinalizadaHoy) {
+              return Padding(
+                padding: const EdgeInsets.only(bottom: 16.0),
+                child: _construirTarjetaNormal(
+                  cursoId: doc.id,
+                  grupo: datos['grupo']?.toString() ?? 'Grupo A',
+                  titulo: datos['nombreAsignatura']?.toString() ?? 'Sin nombre',
+                  iconoEstado: Icons.check_circle_outline,
+                  textoEstado: 'Finalizada',
+                  colorFondoEstado: const Color(0xFFE8F5EE),
+                  colorTextoEstado: const Color(0xFF00382A),
+                  aula: datos['salon']?.toString() ?? 'Sin salón',
+                  bloque: datos['bloque']?.toString() ?? '',
+                  horario: horarioText,
+                  tiempoFaltante: 'Clase completada',
+                  estudiantes: totalEstudiantesInt.toString(),
+                ),
+              );
+            } else if (claseActivaPorTiempo) {
+              return Padding(
+                padding: const EdgeInsets.only(bottom: 16.0),
+                child: _construirTarjetaActiva(
+                  cursoId: doc.id,
+                  sesionId: null,
+                  grupo: datos['grupo']?.toString() ?? 'Grupo A',
+                  titulo: datos['nombreAsignatura']?.toString() ?? 'Sin nombre',
+                  aula: datos['salon']?.toString() ?? 'Sin salón',
+                  bloque: datos['bloque']?.toString() ?? '',
+                  horario: horarioText,
+                  totalEstudiantes: totalEstudiantesInt,
+                ),
+              );
+            } else {
+              return Padding(
+                padding: const EdgeInsets.only(bottom: 16.0),
+                child: _construirTarjetaNormal(
+                  cursoId: doc.id,
+                  grupo: datos['grupo']?.toString() ?? 'Grupo A',
+                  titulo: datos['nombreAsignatura']?.toString() ?? 'Sin nombre',
+                  iconoEstado: Icons.access_time,
+                  textoEstado: 'Programada',
+                  colorFondoEstado: const Color(0xFFEFF0FB),
+                  colorTextoEstado: const Color(0xFF5C5C96),
+                  aula: datos['salon']?.toString() ?? 'Sin salón',
+                  bloque: datos['bloque']?.toString() ?? '',
+                  horario: horarioText,
+                  tiempoFaltante: 'Pendiente',
+                  estudiantes: totalEstudiantesInt.toString(),
+                ),
+              );
+            }
+          },
+        );
+      }).toList(),
     );
   }
 
@@ -1160,7 +927,6 @@ class _EstadoHomeDocente extends State<HomeDocente> {
     required String cursoId,
     required String? sesionId,
     required String grupo,
-    required String codigo,
     required String titulo,
     required String aula,
     required String bloque,
@@ -1195,9 +961,9 @@ class _EstadoHomeDocente extends State<HomeDocente> {
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
                   Text(
-                    '$grupo • Código: $codigo',
+                    grupo,
                     style: const TextStyle(
-                      fontSize: 10,
+                      fontSize: 11,
                       fontWeight: FontWeight.bold,
                       color: Colors.black54,
                       letterSpacing: 0.5,
@@ -1409,7 +1175,6 @@ class _EstadoHomeDocente extends State<HomeDocente> {
   Widget _construirTarjetaNormal({
     required String cursoId,
     required String grupo,
-    required String codigo,
     required String titulo,
     required IconData iconoEstado,
     required String textoEstado,
@@ -1420,7 +1185,6 @@ class _EstadoHomeDocente extends State<HomeDocente> {
     required String horario,
     required String tiempoFaltante,
     required String estudiantes,
-    bool permitirActivarHoy = false,
   }) {
     return Container(
       padding: const EdgeInsets.all(16),
@@ -1442,9 +1206,9 @@ class _EstadoHomeDocente extends State<HomeDocente> {
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
               Text(
-                '$grupo • Código: $codigo',
+                grupo,
                 style: const TextStyle(
-                  fontSize: 10,
+                  fontSize: 11,
                   fontWeight: FontWeight.bold,
                   color: Colors.black54,
                   letterSpacing: 0.5,
@@ -1547,42 +1311,6 @@ class _EstadoHomeDocente extends State<HomeDocente> {
               ),
             ],
           ),
-          if (permitirActivarHoy) ...[
-            const SizedBox(height: 12),
-            SizedBox(
-              width: double.infinity,
-              child: ElevatedButton.icon(
-                onPressed: () {
-                  Navigator.push(
-                    context,
-                    MaterialPageRoute(
-                      builder: (context) => ActivarClase(
-                        cursoId: cursoId,
-                        titulo: titulo,
-                        grupo: grupo,
-                        horario: horario,
-                        salon: aula,
-                      ),
-                    ),
-                  );
-                },
-                icon: const Icon(Icons.qr_code_2_rounded, size: 18),
-                label: const Text(
-                  'Activar Clase Ahora',
-                  style: TextStyle(fontWeight: FontWeight.bold),
-                ),
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: _colorTema,
-                  foregroundColor: Colors.white,
-                  elevation: 0,
-                  padding: const EdgeInsets.symmetric(vertical: 11),
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(10),
-                  ),
-                ),
-              ),
-            ),
-          ],
         ],
       ),
     );

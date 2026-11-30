@@ -54,6 +54,19 @@ class _ReporteCursoScreenState extends State<ReporteCursoScreen> {
     return limpio.replaceAll(RegExp(r'\.0+$'), '');
   }
 
+  int _obtenerHorasPorSesionCurso(JsonMap? cursoData) {
+    if (cursoData == null) return 2;
+    if (cursoData['horasPorSesion'] is num &&
+        (cursoData['horasPorSesion'] as num) > 0) {
+      return (cursoData['horasPorSesion'] as num).toInt();
+    }
+    final String horario = (cursoData['horario'] ?? '').toString();
+    if (horario.contains('(3h')) {
+      return 3;
+    }
+    return 2;
+  }
+
   Future<void> _exportarAExcel() async {
     try {
       ScaffoldMessenger.of(context).showSnackBar(
@@ -129,7 +142,7 @@ class _ReporteCursoScreenState extends State<ReporteCursoScreen> {
       final firestore = FirebaseFirestore.instance;
       final cursoRef = firestore.collection('cursos').doc(widget.cursoId);
 
-      // 1. Obtener configuración del curso (intensidad horaria)
+      // 1. Obtener configuración del curso (intensidad horaria y horas por sesión)
       final cursoDoc = await cursoRef.get();
       int totalHorasCurso = 36;
       final JsonMap? cursoData = cursoDoc.data();
@@ -139,6 +152,7 @@ class _ReporteCursoScreenState extends State<ReporteCursoScreen> {
           totalHorasCurso = intensidad.toInt();
         }
       }
+      final int horasPorSesionCurso = _obtenerHorasPorSesionCurso(cursoData);
 
       // 2. Obtener estudiantes matriculados del curso actual
       final estudiantesSnap = await cursoRef.collection('estudiantes').get();
@@ -162,9 +176,11 @@ class _ReporteCursoScreenState extends State<ReporteCursoScreen> {
 
         if (esActiva) continue;
 
-        final int duracionHoras = (sesionData['duracionHoras'] is num)
+        final int duracionHoras =
+            (sesionData['duracionHoras'] is num &&
+                (sesionData['duracionHoras'] as num) > 0)
             ? (sesionData['duracionHoras'] as num).toInt()
-            : 2;
+            : horasPorSesionCurso;
 
         final Map<String, String> estadosPorId = {};
 

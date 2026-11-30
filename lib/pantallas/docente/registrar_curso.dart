@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 
@@ -12,26 +13,27 @@ class RegistrarCurso extends StatefulWidget {
 class _EstadoRegistrarCurso extends State<RegistrarCurso> {
   final Color _colorTema = const Color(0xFF00382A);
 
-  // Controladores
   final TextEditingController _controladorNombre = TextEditingController();
-  final TextEditingController _controladorCodigo = TextEditingController(
-    text: 'SIS-402',
-  );
   final TextEditingController _controladorGrupo = TextEditingController(
     text: 'Grupo A',
   );
+  final TextEditingController _controladorIntensidad = TextEditingController(
+    text: '36',
+  );
+  final TextEditingController _controladorSalon = TextEditingController();
 
-  // Asignaturas recientes desde Firestore
+  int _intensidadHoras = 36;
+  final List<int> _opcionesIntensidadRapida = [32, 36, 48, 64];
+
   List<String> _asignaturasRecientes = [];
   String? _asignaturaSeleccionadaChip;
   bool _cargandoRecientes = true;
 
-  // Selecciones de Ubicación y Horarios
-  String _bloqueSeleccionado = 'Bloque 7 (Edificio de dos pisos)';
-  String _salonSeleccionado = 'Salón 7001 (Piso 1 - Lab Redes)';
-  String _horarioSeleccionado = '08:00 AM - 10:00 AM (Mañana)';
+  List<String> _salonesSugeridos = [];
 
-  // Días seleccionados [L, M, M, J, V, S, D]
+  String _bloqueSeleccionado = 'Bloque 7';
+  String _horarioSeleccionado = '08:00 AM - 10:00 AM (2h • Mañana)';
+
   final List<String> _etiquetasDias = ['L', 'M', 'M', 'J', 'V', 'S', 'D'];
   final List<String> _nombresDias = [
     'Lunes',
@@ -42,36 +44,39 @@ class _EstadoRegistrarCurso extends State<RegistrarCurso> {
     'Sábado',
     'Domingo',
   ];
-  final Set<int> _indicesDiasSeleccionados = {
-    1,
-    3,
-  }; // Martes y Jueves seleccionados por defecto
+  final Set<int> _indicesDiasSeleccionados = {1, 3};
 
-  bool _requiereGPS = true;
   bool _cargando = false;
 
   final List<String> _opcionesBloques = [
-    'Bloque 7 (Edificio de dos pisos)',
-    'Bloque 1 (Edificio Central)',
-    'Bloque 3 (Laboratorios)',
-  ];
-
-  final List<String> _opcionesSalones = [
-    'Salón 7001 (Piso 1 - Lab Redes)',
-    'Salón 7002 (Piso 2 - Aula Magistral)',
-    'Salón 1001 (Bloque 1)',
-    'Laboratorio 3 (Bloque 3)',
+    'Bloque 1',
+    'Bloque 2',
+    'Bloque 3',
+    'Bloque 4',
+    'Bloque 5',
+    'Bloque 6',
+    'Bloque 7',
+    'Otro',
   ];
 
   final List<String> _opcionesHorarios = [
-    '07:00 AM - 09:00 AM (Mañana)',
-    '08:00 AM - 10:00 AM (Mañana)',
-    '10:00 AM - 12:00 PM (Mañana)',
-    '12:00 PM - 02:00 PM (Tarde)',
-    '02:00 PM - 04:00 PM (Tarde)',
-    '04:00 PM - 06:00 PM (Tarde)',
-    '06:00 PM - 08:00 PM (Noche)',
-    '08:00 PM - 10:00 PM (Noche)',
+    // Bloques de 2 horas
+    '06:00 AM - 08:00 AM (2h • Mañana)',
+    '07:00 AM - 09:00 AM (2h • Mañana)',
+    '08:00 AM - 10:00 AM (2h • Mañana)',
+    '10:00 AM - 12:00 PM (2h • Mañana)',
+    '12:00 PM - 02:00 PM (2h • Tarde)',
+    '02:00 PM - 04:00 PM (2h • Tarde)',
+    '04:00 PM - 06:00 PM (2h • Tarde)',
+    '06:00 PM - 08:00 PM (2h • Noche)',
+    '08:00 PM - 10:00 PM (2h • Noche)',
+    // Bloques de 3 horas
+    '06:00 AM - 09:00 AM (3h • Mañana)',
+    '09:00 AM - 12:00 PM (3h • Mañana)',
+    '02:00 PM - 05:00 PM (3h • Tarde)',
+    '03:00 PM - 06:00 PM (3h • Tarde)',
+    '06:00 PM - 09:00 PM (3h • Noche)',
+    '07:00 PM - 10:00 PM (3h • Noche)',
   ];
 
   @override
@@ -83,12 +88,27 @@ class _EstadoRegistrarCurso extends State<RegistrarCurso> {
   @override
   void dispose() {
     _controladorNombre.dispose();
-    _controladorCodigo.dispose();
     _controladorGrupo.dispose();
+    _controladorIntensidad.dispose();
+    _controladorSalon.dispose();
     super.dispose();
   }
 
-  // Cargar asignaturas creadas previamente por este docente en Firestore
+  String _normalizarClaveSalon(String texto) {
+    return texto.trim().replaceAll(RegExp(r'\s+'), ' ').toLowerCase();
+  }
+
+  int _obtenerDuracionSesionHoras() {
+    return _horarioSeleccionado.contains('(3h') ? 3 : 2;
+  }
+
+  String _formatearMinimoReglamentario(int totalHoras) {
+    final double minimo = totalHoras * 0.8;
+    return minimo == minimo.roundToDouble()
+        ? minimo.toInt().toString()
+        : minimo.toStringAsFixed(1);
+  }
+
   Future<void> _cargarAsignaturasRecientes() async {
     final usuario = FirebaseAuth.instance.currentUser;
     if (usuario == null) {
@@ -103,16 +123,31 @@ class _EstadoRegistrarCurso extends State<RegistrarCurso> {
           .get();
 
       final Set<String> nombresUnicos = {};
+      final Map<String, String> salonesUnicos = {};
+
       for (var doc in snapshot.docs) {
         final data = doc.data();
         if (data.containsKey('nombreAsignatura') &&
             data['nombreAsignatura'] != null) {
           nombresUnicos.add(data['nombreAsignatura'].toString());
         }
+        if (data.containsKey('salon') && data['salon'] != null) {
+          final String salonOriginal = data['salon']
+              .toString()
+              .trim()
+              .replaceAll(RegExp(r'\s+'), ' ');
+          if (salonOriginal.isNotEmpty) {
+            salonesUnicos.putIfAbsent(
+              _normalizarClaveSalon(salonOriginal),
+              () => salonOriginal,
+            );
+          }
+        }
       }
 
       if (mounted) {
         setState(() {
+          _salonesSugeridos = salonesUnicos.values.toList();
           _asignaturasRecientes = nombresUnicos.toList();
           if (_asignaturasRecientes.isNotEmpty) {
             _asignaturaSeleccionadaChip = _asignaturasRecientes.first;
@@ -143,7 +178,6 @@ class _EstadoRegistrarCurso extends State<RegistrarCurso> {
     }
   }
 
-  // GUARDADO REAL EN CLOUD FIRESTORE
   Future<void> _guardarCursoEnFirestore() async {
     final usuario = FirebaseAuth.instance.currentUser;
     if (usuario == null) {
@@ -154,12 +188,25 @@ class _EstadoRegistrarCurso extends State<RegistrarCurso> {
       return;
     }
 
+    final String salonLimpio = _controladorSalon.text.trim().replaceAll(
+      RegExp(r'\s+'),
+      ' ',
+    );
+
     if (_controladorNombre.text.trim().isEmpty ||
-        _controladorCodigo.text.trim().isEmpty ||
         _controladorGrupo.text.trim().isEmpty ||
+        salonLimpio.isEmpty ||
         _indicesDiasSeleccionados.isEmpty) {
       _mostrarMensaje(
-        'Por favor completa todos los campos obligatorios.',
+        'Por favor completa todos los campos obligatorios, incluyendo el salón.',
+        esError: true,
+      );
+      return;
+    }
+
+    if (_intensidadHoras <= 0) {
+      _mostrarMensaje(
+        'Ingresa una intensidad horaria semestral válida (mayor a 0).',
         esError: true,
       );
       return;
@@ -168,23 +215,20 @@ class _EstadoRegistrarCurso extends State<RegistrarCurso> {
     setState(() => _cargando = true);
 
     try {
-      final List<int> indicesOrdenados = _indicesDiasSeleccionados.toList()
-        ..sort();
-      final List<String> diasFinales = indicesOrdenados
+      List<String> diasFinales = _indicesDiasSeleccionados
           .map((index) => _nombresDias[index])
           .toList();
 
       await FirebaseFirestore.instance.collection('cursos').add({
         'docenteUid': usuario.uid,
         'nombreAsignatura': _controladorNombre.text.trim(),
-        'codigo': _controladorCodigo.text.trim().toUpperCase(),
         'grupo': _controladorGrupo.text.trim(),
-        'intensidadHoras': 36,
+        'intensidadHoras': _intensidadHoras,
+        'horasPorSesion': _obtenerDuracionSesionHoras(),
         'bloque': _bloqueSeleccionado,
-        'salon': _salonSeleccionado,
+        'salon': salonLimpio,
         'diasSemana': diasFinales,
         'horario': _horarioSeleccionado,
-        'requiereGPS': _requiereGPS,
         'creadoEn': FieldValue.serverTimestamp(),
       });
 
@@ -224,8 +268,6 @@ class _EstadoRegistrarCurso extends State<RegistrarCurso> {
               _construirSeccionUbicacion(),
               const SizedBox(height: 24),
               _construirSeccionHorario(),
-              const SizedBox(height: 24),
-              _construirSeccionGPS(),
               const SizedBox(height: 32),
               _construirBotonGuardar(),
               const SizedBox(height: 24),
@@ -271,6 +313,10 @@ class _EstadoRegistrarCurso extends State<RegistrarCurso> {
   }
 
   Widget _construirSeccionCurricular() {
+    final String horasMinimasTexto = _formatearMinimoReglamentario(
+      _intensidadHoras,
+    );
+
     return Container(
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
@@ -437,64 +483,29 @@ class _EstadoRegistrarCurso extends State<RegistrarCurso> {
             ],
           ),
           const SizedBox(height: 16),
-          Row(
-            children: [
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    const Text(
-                      'Código Asignatura',
-                      style: TextStyle(
-                        fontSize: 11,
-                        fontWeight: FontWeight.bold,
-                        color: Colors.black87,
-                      ),
-                    ),
-                    const SizedBox(height: 6),
-                    TextField(
-                      controller: _controladorCodigo,
-                      decoration: InputDecoration(
-                        filled: true,
-                        fillColor: const Color(0xFFF4F6F9),
-                        border: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(12),
-                          borderSide: BorderSide.none,
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
+          const Text(
+            'Grupo Asignado',
+            style: TextStyle(
+              fontSize: 11,
+              fontWeight: FontWeight.bold,
+              color: Colors.black87,
+            ),
+          ),
+          const SizedBox(height: 6),
+          TextField(
+            controller: _controladorGrupo,
+            decoration: InputDecoration(
+              prefixIcon: const Icon(
+                Icons.groups_outlined,
+                color: Colors.black45,
               ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    const Text(
-                      'Grupo Asignado',
-                      style: TextStyle(
-                        fontSize: 11,
-                        fontWeight: FontWeight.bold,
-                        color: Colors.black87,
-                      ),
-                    ),
-                    const SizedBox(height: 6),
-                    TextField(
-                      controller: _controladorGrupo,
-                      decoration: InputDecoration(
-                        filled: true,
-                        fillColor: const Color(0xFFF4F6F9),
-                        border: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(12),
-                          borderSide: BorderSide.none,
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
+              filled: true,
+              fillColor: const Color(0xFFF4F6F9),
+              border: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(12),
+                borderSide: BorderSide.none,
               ),
-            ],
+            ),
           ),
           const SizedBox(height: 16),
           Container(
@@ -504,6 +515,7 @@ class _EstadoRegistrarCurso extends State<RegistrarCurso> {
               borderRadius: BorderRadius.circular(12),
             ),
             child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Row(
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
@@ -525,9 +537,9 @@ class _EstadoRegistrarCurso extends State<RegistrarCurso> {
                         color: _colorTema,
                         borderRadius: BorderRadius.circular(10),
                       ),
-                      child: const Text(
-                        '36 horas',
-                        style: TextStyle(
+                      child: Text(
+                        '$_intensidadHoras horas',
+                        style: const TextStyle(
                           color: Colors.white,
                           fontSize: 11,
                           fontWeight: FontWeight.bold,
@@ -536,20 +548,108 @@ class _EstadoRegistrarCurso extends State<RegistrarCurso> {
                     ),
                   ],
                 ),
-                const SizedBox(height: 8),
-                const Row(
+                const SizedBox(height: 10),
+                Row(
+                  children: [
+                    Expanded(
+                      child: Wrap(
+                        spacing: 6,
+                        runSpacing: 6,
+                        children: _opcionesIntensidadRapida.map((horas) {
+                          final bool activa = _intensidadHoras == horas;
+                          return GestureDetector(
+                            onTap: () {
+                              setState(() {
+                                _intensidadHoras = horas;
+                                _controladorIntensidad.text = horas.toString();
+                              });
+                            },
+                            child: Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 10,
+                                vertical: 6,
+                              ),
+                              decoration: BoxDecoration(
+                                color: activa ? _colorTema : Colors.white,
+                                borderRadius: BorderRadius.circular(8),
+                                border: Border.all(
+                                  color: activa
+                                      ? _colorTema
+                                      : const Color(0xFFD1D5DB),
+                                ),
+                              ),
+                              child: Text(
+                                '${horas}h',
+                                style: TextStyle(
+                                  fontSize: 11.5,
+                                  fontWeight: FontWeight.bold,
+                                  color: activa ? Colors.white : Colors.black87,
+                                ),
+                              ),
+                            ),
+                          );
+                        }).toList(),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    SizedBox(
+                      width: 76,
+                      height: 36,
+                      child: TextField(
+                        controller: _controladorIntensidad,
+                        keyboardType: TextInputType.number,
+                        textAlign: TextAlign.center,
+                        inputFormatters: [
+                          FilteringTextInputFormatter.digitsOnly,
+                          LengthLimitingTextInputFormatter(3),
+                        ],
+                        style: const TextStyle(
+                          fontSize: 12.5,
+                          fontWeight: FontWeight.bold,
+                          color: Colors.black87,
+                        ),
+                        decoration: InputDecoration(
+                          hintText: 'Hrs',
+                          filled: true,
+                          fillColor: Colors.white,
+                          contentPadding: EdgeInsets.zero,
+                          border: OutlineInputBorder(
+                            borderRadius: BorderRadius.circular(8),
+                            borderSide: const BorderSide(
+                              color: Color(0xFFD1D5DB),
+                            ),
+                          ),
+                          enabledBorder: OutlineInputBorder(
+                            borderRadius: BorderRadius.circular(8),
+                            borderSide: const BorderSide(
+                              color: Color(0xFFD1D5DB),
+                            ),
+                          ),
+                        ),
+                        onChanged: (val) {
+                          final int? parsed = int.tryParse(val);
+                          if (parsed != null && parsed > 0) {
+                            setState(() => _intensidadHoras = parsed);
+                          }
+                        },
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 10),
+                Row(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Icon(
+                    const Icon(
                       Icons.verified_user_outlined,
                       size: 14,
                       color: Colors.black54,
                     ),
-                    SizedBox(width: 6),
+                    const SizedBox(width: 6),
                     Expanded(
                       child: Text(
-                        'Reglamento estudiantil: requiere mínimo 80% (28.8 horas) de asistencia presencial para derecho a examen final.',
-                        style: TextStyle(
+                        'Reglamento estudiantil: requiere mínimo 80% ($horasMinimasTexto horas) de asistencia presencial para derecho a examen final.',
+                        style: const TextStyle(
                           fontSize: 10,
                           color: Colors.black54,
                           height: 1.3,
@@ -622,7 +722,7 @@ class _EstadoRegistrarCurso extends State<RegistrarCurso> {
               SizedBox(width: 8),
               Expanded(
                 child: Text(
-                  'Ubicación Campus Florencia',
+                  'Aula y Bloque Académico',
                   style: TextStyle(
                     fontSize: 15,
                     fontWeight: FontWeight.bold,
@@ -679,34 +779,88 @@ class _EstadoRegistrarCurso extends State<RegistrarCurso> {
             ),
           ),
           const SizedBox(height: 6),
-          DropdownButtonFormField<String>(
-            isExpanded: true,
-            initialValue: _salonSeleccionado,
-            decoration: InputDecoration(
-              filled: true,
-              fillColor: const Color(0xFFF4F6F9),
-              prefixIcon: const Icon(
-                Icons.meeting_room_outlined,
-                color: Colors.black54,
-              ),
-              border: OutlineInputBorder(
-                borderRadius: BorderRadius.circular(12),
-                borderSide: BorderSide.none,
-              ),
-            ),
-            items: _opcionesSalones
-                .map(
-                  (s) => DropdownMenuItem(
-                    value: s,
-                    child: Text(
-                      s,
-                      style: const TextStyle(fontSize: 13),
-                      overflow: TextOverflow.ellipsis,
+          Autocomplete<String>(
+            optionsBuilder: (TextEditingValue textEditingValue) {
+              final String consulta = _normalizarClaveSalon(
+                textEditingValue.text,
+              );
+              if (consulta.isEmpty) {
+                return _salonesSugeridos;
+              }
+              return _salonesSugeridos.where(
+                (salon) => _normalizarClaveSalon(salon).contains(consulta),
+              );
+            },
+            onSelected: (String seleccion) {
+              _controladorSalon.text = seleccion;
+            },
+            fieldViewBuilder:
+                (context, textController, focusNode, onFieldSubmitted) {
+                  if (textController.text != _controladorSalon.text) {
+                    textController.text = _controladorSalon.text;
+                  }
+                  return TextField(
+                    controller: textController,
+                    focusNode: focusNode,
+                    onChanged: (valor) {
+                      _controladorSalon.text = valor;
+                    },
+                    decoration: InputDecoration(
+                      hintText: 'Ej: 202, Lab Redes, Aula 7001...',
+                      hintStyle: const TextStyle(
+                        fontSize: 13,
+                        color: Colors.black38,
+                      ),
+                      filled: true,
+                      fillColor: const Color(0xFFF4F6F9),
+                      prefixIcon: const Icon(
+                        Icons.meeting_room_outlined,
+                        color: Colors.black54,
+                      ),
+                      border: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(12),
+                        borderSide: BorderSide.none,
+                      ),
+                    ),
+                  );
+                },
+            optionsViewBuilder: (context, onSelected, options) {
+              return Align(
+                alignment: Alignment.topLeft,
+                child: Material(
+                  elevation: 4,
+                  borderRadius: BorderRadius.circular(12),
+                  color: Colors.white,
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(
+                      maxHeight: 180,
+                      maxWidth: 320,
+                    ),
+                    child: ListView.builder(
+                      padding: EdgeInsets.zero,
+                      shrinkWrap: true,
+                      itemCount: options.length,
+                      itemBuilder: (context, index) {
+                        final String opcion = options.elementAt(index);
+                        return ListTile(
+                          dense: true,
+                          leading: const Icon(
+                            Icons.history,
+                            size: 16,
+                            color: Color(0xFF00382A),
+                          ),
+                          title: Text(
+                            opcion,
+                            style: const TextStyle(fontSize: 13),
+                          ),
+                          onTap: () => onSelected(opcion),
+                        );
+                      },
                     ),
                   ),
-                )
-                .toList(),
-            onChanged: (val) => setState(() => _salonSeleccionado = val!),
+                ),
+              );
+            },
           ),
         ],
       ),
@@ -714,6 +868,8 @@ class _EstadoRegistrarCurso extends State<RegistrarCurso> {
   }
 
   Widget _construirSeccionHorario() {
+    final int duracionHoras = _obtenerDuracionSesionHoras();
+
     return Container(
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
@@ -730,15 +886,15 @@ class _EstadoRegistrarCurso extends State<RegistrarCurso> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const Row(
+          Row(
             children: [
-              Icon(
+              const Icon(
                 Icons.calendar_month_outlined,
                 size: 18,
                 color: Color(0xFF00382A),
               ),
-              SizedBox(width: 8),
-              Expanded(
+              const SizedBox(width: 8),
+              const Expanded(
                 child: Text(
                   'Frecuencia y Horario Semanal',
                   style: TextStyle(
@@ -749,10 +905,10 @@ class _EstadoRegistrarCurso extends State<RegistrarCurso> {
                   overflow: TextOverflow.ellipsis,
                 ),
               ),
-              SizedBox(width: 4),
+              const SizedBox(width: 4),
               Text(
-                '2 hrs / sesión',
-                style: TextStyle(
+                '$duracionHoras hrs / sesión',
+                style: const TextStyle(
                   fontSize: 11,
                   fontWeight: FontWeight.bold,
                   color: Colors.black54,
@@ -838,53 +994,6 @@ class _EstadoRegistrarCurso extends State<RegistrarCurso> {
             onChanged: (val) => setState(() => _horarioSeleccionado = val!),
           ),
         ],
-      ),
-    );
-  }
-
-  Widget _construirSeccionGPS() {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(16),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: 0.03),
-            blurRadius: 10,
-            offset: const Offset(0, 4),
-          ),
-        ],
-      ),
-      child: SwitchListTile(
-        activeThumbColor: _colorTema,
-        contentPadding: EdgeInsets.zero,
-        secondary: Container(
-          padding: const EdgeInsets.all(8),
-          decoration: BoxDecoration(
-            color: const Color(0xFFE8F5EE),
-            borderRadius: BorderRadius.circular(10),
-          ),
-          child: const Icon(
-            Icons.my_location,
-            color: Color(0xFF00382A),
-            size: 20,
-          ),
-        ),
-        title: const Text(
-          'Validación Georreferenciada',
-          style: TextStyle(
-            fontSize: 13,
-            fontWeight: FontWeight.bold,
-            color: Colors.black87,
-          ),
-        ),
-        subtitle: const Text(
-          'Requerir GPS en campus Florencia (radio 150m)',
-          style: TextStyle(fontSize: 11, color: Colors.black54),
-        ),
-        value: _requiereGPS,
-        onChanged: (val) => setState(() => _requiereGPS = val),
       ),
     );
   }

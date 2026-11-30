@@ -1,13 +1,13 @@
-import 'dart:async';
-import 'dart:math';
-
+import 'package:flutter/material.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
-import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:qr_flutter/qr_flutter.dart';
+import 'package:flutter/services.dart';
 
 import 'lista_manual.dart';
+
+import 'dart:async';
+import 'dart:math';
 
 class ActivarClase extends StatefulWidget {
   final String cursoId;
@@ -35,24 +35,23 @@ class _ActivarClaseState extends State<ActivarClase> {
 
   Timer? _timer;
   int _segundosTranscurridos = 0;
-  String _fechaHoy = '';
+  String _fechaHoy = "";
   Timer? _timerRotacion;
   int _segundosRotacion = 9;
   bool _registroPausado = false;
-  bool _finalizando = false;
 
   late DocumentReference _sesionRef;
   late CollectionReference _asistenciasRef;
 
   int _totalMatriculados = 0;
-  String _detallesSalonProfesor = 'Cargando detalles...';
+  String _detallesSalonProfesor = "Cargando detalles...";
 
   @override
   void initState() {
     super.initState();
-    final DateTime ahora = DateTime.now();
+    DateTime ahora = DateTime.now();
     _fechaHoy =
-        '${ahora.year}-${ahora.month.toString().padLeft(2, '0')}-${ahora.day.toString().padLeft(2, '0')}';
+        "${ahora.year}-${ahora.month.toString().padLeft(2, '0')}-${ahora.day.toString().padLeft(2, '0')}";
 
     _sesionRef = FirebaseFirestore.instance
         .collection('cursos')
@@ -63,47 +62,37 @@ class _ActivarClaseState extends State<ActivarClase> {
 
     _cargarDatosCurso();
     _inicializarSesion();
+    _iniciarTimerRotacion();
   }
 
   Future<void> _cargarDatosCurso() async {
     try {
-      final DocumentSnapshot cursoDoc = await FirebaseFirestore.instance
+      DocumentSnapshot cursoDoc = await FirebaseFirestore.instance
           .collection('cursos')
           .doc(widget.cursoId)
           .get();
 
-      String salon = widget.salon.isNotEmpty ? widget.salon : 'Salón N/A';
+      String salon = 'Salón N/A';
       String bloque = 'Bloque N/A';
-      int totalCurso = 0;
-
       if (cursoDoc.exists) {
-        final datos = cursoDoc.data() as Map<String, dynamic>? ?? {};
-        totalCurso = (datos['totalEstudiantes'] is num)
-            ? (datos['totalEstudiantes'] as num).toInt()
-            : 0;
-        salon = datos['salon']?.toString() ?? salon;
-        bloque = datos['bloque']?.toString() ?? 'Bloque N/A';
-      }
-
-      if (totalCurso == 0) {
-        final QuerySnapshot estSnap = await FirebaseFirestore.instance
-            .collection('cursos')
-            .doc(widget.cursoId)
-            .collection('estudiantes')
-            .get();
-        totalCurso = estSnap.docs.length;
+        var datos = cursoDoc.data() as Map<String, dynamic>;
+        setState(() {
+          _totalMatriculados = datos['totalEstudiantes'] ?? 0;
+          salon = datos['salon'] ?? 'Salón N/A';
+          bloque = datos['bloque'] ?? 'Bloque N/A';
+        });
       }
 
       final usuarioActivo = FirebaseAuth.instance.currentUser;
       String nombreDocente = 'Docente';
 
       if (usuarioActivo != null) {
-        final DocumentSnapshot userDoc = await FirebaseFirestore.instance
+        DocumentSnapshot userDoc = await FirebaseFirestore.instance
             .collection('usuarios')
             .doc(usuarioActivo.uid)
             .get();
         if (userDoc.exists) {
-          final userData = userDoc.data() as Map<String, dynamic>? ?? {};
+          var userData = userDoc.data() as Map<String, dynamic>;
           String nombreReal =
               userData['nombre']?.toString() ??
               usuarioActivo.displayName ??
@@ -117,53 +106,26 @@ class _ActivarClaseState extends State<ActivarClase> {
         }
       }
 
-      if (!mounted) return;
       setState(() {
-        _totalMatriculados = totalCurso;
-        _detallesSalonProfesor = '$bloque • $salon • $nombreDocente';
+        _detallesSalonProfesor = "$bloque • $salon • $nombreDocente";
       });
     } catch (e) {
-      debugPrint('Error al cargar datos del curso y profesor: $e');
+      debugPrint("Error al cargar datos del curso y profesor: $e");
     }
   }
 
-  String _generarNuevoCodigo() {
-    final random = Random();
-    return '${random.nextInt(900) + 100} - ${random.nextInt(900) + 100}';
-  }
-
   Future<void> _inicializarSesion() async {
-    try {
-      final DocumentSnapshot sesion = await _sesionRef.get();
+    DocumentSnapshot sesion = await _sesionRef.get();
 
-      if (!sesion.exists) {
-        await _sesionRef.set({
-          'codigoQR': _generarNuevoCodigo(),
-          'horaInicioRegistro': FieldValue.serverTimestamp(),
-          'fecha': FieldValue.serverTimestamp(),
-          'tolerancia': 15,
-          'estado': 'activa',
-        });
-        if (mounted) {
-          _iniciarTimerRotacion();
-        }
-      } else {
-        final datos = sesion.data() as Map<String, dynamic>? ?? {};
-        final String estadoActual = (datos['estado'] ?? 'activa')
-            .toString()
-            .trim()
-            .toLowerCase();
-
-        if (!mounted) return;
-        if (estadoActual == 'pausado') {
-          setState(() => _registroPausado = true);
-        } else if (estadoActual == 'activa') {
-          setState(() => _registroPausado = false);
-          _iniciarTimerRotacion();
-        }
-      }
-    } catch (e) {
-      debugPrint('Error al inicializar sesión: $e');
+    if (!sesion.exists) {
+      String codigoGenerado =
+          "${Random().nextInt(900) + 100} - ${Random().nextInt(900) + 100}";
+      await _sesionRef.set({
+        'codigoQR': codigoGenerado,
+        'horaInicioRegistro': FieldValue.serverTimestamp(),
+        'tolerancia': 15,
+        'estado': 'activa',
+      });
     }
   }
 
@@ -174,7 +136,7 @@ class _ActivarClaseState extends State<ActivarClase> {
     _timer = Timer.periodic(const Duration(seconds: 1), (timer) {
       if (mounted) {
         setState(() {
-          final Duration diferencia = DateTime.now().difference(
+          Duration diferencia = DateTime.now().difference(
             horaInicioBD.toDate(),
           );
           _segundosTranscurridos = diferencia.inSeconds > 0
@@ -188,16 +150,18 @@ class _ActivarClaseState extends State<ActivarClase> {
   void _iniciarTimerRotacion() {
     _timerRotacion?.cancel();
     _timerRotacion = Timer.periodic(const Duration(seconds: 1), (timer) {
-      if (!mounted || _registroPausado) return;
-
-      setState(() {
-        if (_segundosRotacion > 1) {
-          _segundosRotacion--;
-        } else {
-          _segundosRotacion = 9;
-          _sesionRef.update({'codigoQR': _generarNuevoCodigo()});
-        }
-      });
+      if (mounted) {
+        setState(() {
+          if (_segundosRotacion > 1) {
+            _segundosRotacion--;
+          } else {
+            _segundosRotacion = 9;
+            String nuevoCodigo =
+                "${Random().nextInt(900) + 100} - ${Random().nextInt(900) + 100}";
+            _sesionRef.update({'codigoQR': nuevoCodigo});
+          }
+        });
+      }
     });
   }
 
@@ -209,9 +173,9 @@ class _ActivarClaseState extends State<ActivarClase> {
   }
 
   String _formatearTiempo(int segundosTotales) {
-    final int horas = segundosTotales ~/ 3600;
-    final int minutos = (segundosTotales % 3600) ~/ 60;
-    final int segundos = segundosTotales % 60;
+    int horas = segundosTotales ~/ 3600;
+    int minutos = (segundosTotales % 3600) ~/ 60;
+    int segundos = segundosTotales % 60;
     return '${horas.toString().padLeft(2, '0')}:${minutos.toString().padLeft(2, '0')}:${segundos.toString().padLeft(2, '0')}';
   }
 
@@ -227,15 +191,10 @@ class _ActivarClaseState extends State<ActivarClase> {
             return const Center(child: CircularProgressIndicator());
           }
 
-          final datosSesion =
-              snapshotSesion.data!.data() as Map<String, dynamic>? ?? {};
-          final String codigoReal =
-              datosSesion['codigoQR']?.toString() ?? '--- - ---';
-          final int toleranciaReal = (datosSesion['tolerancia'] is num)
-              ? (datosSesion['tolerancia'] as num).toInt()
-              : 15;
-          final Timestamp? horaInicioBD =
-              datosSesion['horaInicioRegistro'] as Timestamp?;
+          var datosSesion = snapshotSesion.data!.data() as Map<String, dynamic>;
+          String codigoReal = datosSesion['codigoQR'] ?? '--- - ---';
+          int toleranciaReal = datosSesion['tolerancia'] ?? 15;
+          Timestamp? horaInicioBD = datosSesion['horaInicioRegistro'];
 
           if (_timer == null || !_timer!.isActive) {
             _iniciarTemporizador(horaInicioBD);
@@ -246,27 +205,17 @@ class _ActivarClaseState extends State<ActivarClase> {
                 .orderBy('horaRegistro', descending: true)
                 .snapshots(),
             builder: (context, snapshotAsistencias) {
-              final List<QueryDocumentSnapshot> registros =
+              List<QueryDocumentSnapshot> registros =
                   snapshotAsistencias.hasData
                   ? snapshotAsistencias.data!.docs
                   : [];
 
-              int presentes = 0;
-              int retardos = 0;
-
-              for (final doc in registros) {
-                final data = doc.data() as Map<String, dynamic>? ?? {};
-                final String estado = (data['estado'] ?? '')
-                    .toString()
-                    .trim()
-                    .toLowerCase();
-                if (estado == 'presente' || estado == 'justificado') {
-                  presentes++;
-                } else if (estado == 'retardo' || estado == 'tarde') {
-                  retardos++;
-                }
-              }
-
+              int presentes = registros
+                  .where((doc) => (doc.data() as Map)['estado'] == 'presente')
+                  .length;
+              int retardos = registros
+                  .where((doc) => (doc.data() as Map)['estado'] == 'retardo')
+                  .length;
               int ausentes = _totalMatriculados - (presentes + retardos);
               if (ausentes < 0) ausentes = 0;
 
@@ -277,7 +226,7 @@ class _ActivarClaseState extends State<ActivarClase> {
                   children: [
                     _construirEncabezadoClase(),
                     const SizedBox(height: 16),
-                    _construirTemporizador(toleranciaReal),
+                    _construirTemporizador(),
                     const SizedBox(height: 16),
                     _construirTarjetaCodigoLive(codigoReal),
                     const SizedBox(height: 16),
@@ -366,16 +315,16 @@ class _ActivarClaseState extends State<ActivarClase> {
                   Container(
                     width: 8,
                     height: 8,
-                    decoration: BoxDecoration(
-                      color: _registroPausado ? Colors.orange : Colors.red,
+                    decoration: const BoxDecoration(
+                      color: Colors.red,
                       shape: BoxShape.circle,
                     ),
                   ),
                   const SizedBox(width: 6),
-                  Text(
-                    _registroPausado ? 'REGISTRO PAUSADO' : 'CLASE EN CURSO',
+                  const Text(
+                    'CLASE EN CURSO',
                     style: TextStyle(
-                      color: _registroPausado ? Colors.orange[800] : Colors.red,
+                      color: Colors.red,
                       fontWeight: FontWeight.bold,
                       fontSize: 10,
                       letterSpacing: 1,
@@ -391,10 +340,14 @@ class _ActivarClaseState extends State<ActivarClase> {
                 ),
                 child: const Row(
                   children: [
-                    Icon(Icons.gps_fixed, size: 12, color: Color(0xFF2B5B84)),
+                    Icon(
+                      Icons.qr_code_2_rounded,
+                      size: 12,
+                      color: Color(0xFF2B5B84),
+                    ),
                     SizedBox(width: 4),
                     Text(
-                      'GPS ±15m',
+                      'QR + Token',
                       style: TextStyle(
                         color: Color(0xFF2B5B84),
                         fontSize: 10,
@@ -441,7 +394,7 @@ class _ActivarClaseState extends State<ActivarClase> {
                       const SizedBox(width: 8),
                       const Expanded(
                         child: Text(
-                          'Perímetro Campus Florencia asegurado',
+                          'Validación por código QR y token activo en aula',
                           style: TextStyle(fontSize: 11, color: Colors.black87),
                           overflow: TextOverflow.ellipsis,
                         ),
@@ -451,13 +404,11 @@ class _ActivarClaseState extends State<ActivarClase> {
                 ),
                 const SizedBox(width: 8),
                 Text(
-                  _registroPausado ? 'Pausado' : 'Activo',
+                  'Activo',
                   style: TextStyle(
                     fontSize: 11,
                     fontWeight: FontWeight.bold,
-                    color: _registroPausado
-                        ? Colors.orange[800]
-                        : _colorPrimario,
+                    color: _colorPrimario,
                   ),
                 ),
               ],
@@ -468,15 +419,12 @@ class _ActivarClaseState extends State<ActivarClase> {
     );
   }
 
-  Widget _construirTemporizador(int toleranciaReal) {
-    final List<String> partesHorario = widget.horario.split('-');
-    final String horaInicioTxt =
-        partesHorario.isNotEmpty && partesHorario[0].trim().isNotEmpty
-        ? partesHorario[0].trim()
+  Widget _construirTemporizador() {
+    String horaInicioTxt = widget.horario.split('-').isNotEmpty
+        ? widget.horario.split('-')[0].trim()
         : '--:--';
-    final String horaFinTxt =
-        partesHorario.length > 1 && partesHorario[1].trim().isNotEmpty
-        ? partesHorario[1].trim()
+    String horaFinTxt = widget.horario.split('-').length > 1
+        ? widget.horario.split('-')[1].trim()
         : '--:--';
 
     return Container(
@@ -562,7 +510,16 @@ class _ActivarClaseState extends State<ActivarClase> {
               Container(width: 1, height: 24, color: Colors.grey[300]),
               _construirInfoHora('Cierre de Sesión', horaFinTxt),
               Container(width: 1, height: 24, color: Colors.grey[300]),
-              _construirInfoHora('Tolerancia', '$toleranciaReal min'),
+              StreamBuilder<DocumentSnapshot>(
+                stream: _sesionRef.snapshots(),
+                builder: (context, snapshot) {
+                  int tol = 15;
+                  if (snapshot.hasData && snapshot.data!.exists) {
+                    tol = (snapshot.data!.data() as Map)['tolerancia'] ?? 15;
+                  }
+                  return _construirInfoHora('Tolerancia', '$tol min');
+                },
+              ),
             ],
           ),
         ],
@@ -625,14 +582,10 @@ class _ActivarClaseState extends State<ActivarClase> {
                 ),
                 child: Row(
                   children: [
-                    Icon(
-                      _registroPausado ? Icons.pause : Icons.refresh,
-                      color: Colors.white,
-                      size: 12,
-                    ),
+                    const Icon(Icons.refresh, color: Colors.white, size: 12),
                     const SizedBox(width: 4),
                     Text(
-                      _registroPausado ? 'Pausado' : '${_segundosRotacion}s',
+                      '${_segundosRotacion}s',
                       style: const TextStyle(
                         color: Colors.white,
                         fontSize: 10,
@@ -648,22 +601,15 @@ class _ActivarClaseState extends State<ActivarClase> {
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              Expanded(
-                child: FittedBox(
-                  fit: BoxFit.scaleDown,
-                  alignment: Alignment.centerLeft,
-                  child: Text(
-                    codigoReal,
-                    style: const TextStyle(
-                      fontSize: 40,
-                      fontWeight: FontWeight.bold,
-                      color: Colors.white,
-                      letterSpacing: 4,
-                    ),
-                  ),
+              Text(
+                codigoReal,
+                style: const TextStyle(
+                  fontSize: 40,
+                  fontWeight: FontWeight.bold,
+                  color: Colors.white,
+                  letterSpacing: 4,
                 ),
               ),
-              const SizedBox(width: 8),
               Container(
                 decoration: BoxDecoration(
                   color: Colors.white.withValues(alpha: 0.1),
@@ -727,7 +673,9 @@ class _ActivarClaseState extends State<ActivarClase> {
                   ),
                 ),
                 ElevatedButton.icon(
-                  onPressed: () => _mostrarQRAmpliado(context, codigoReal),
+                  onPressed: () {
+                    _mostrarQRAmpliado(context, codigoReal);
+                  },
                   icon: const Icon(
                     Icons.fullscreen,
                     size: 16,
@@ -815,7 +763,7 @@ class _ActivarClaseState extends State<ActivarClase> {
   }
 
   Widget _construirBotonTolerancia(int minutos, int toleranciaActual) {
-    final bool seleccionado = toleranciaActual == minutos;
+    bool seleccionado = toleranciaActual == minutos;
     return Expanded(
       child: GestureDetector(
         onTap: () {
@@ -862,9 +810,9 @@ class _ActivarClaseState extends State<ActivarClase> {
     int total = presentes + retardos + ausentes;
     if (total == 0) total = 1;
 
-    final int flexPresentes = ((presentes / total) * 100).toInt();
-    final int flexRetardos = ((retardos / total) * 100).toInt();
-    final int flexAusentes = ((ausentes / total) * 100).toInt();
+    int flexPresentes = ((presentes / total) * 100).toInt();
+    int flexRetardos = ((retardos / total) * 100).toInt();
+    int flexAusentes = ((ausentes / total) * 100).toInt();
 
     return Container(
       padding: const EdgeInsets.all(16),
@@ -987,17 +935,6 @@ class _ActivarClaseState extends State<ActivarClase> {
   Widget _construirListaRegistrosRecientes(
     List<QueryDocumentSnapshot> registros,
   ) {
-    final List<QueryDocumentSnapshot> registrosVisibles = registros.where((
-      doc,
-    ) {
-      final data = doc.data() as Map<String, dynamic>? ?? {};
-      final String estado = (data['estado'] ?? '')
-          .toString()
-          .trim()
-          .toLowerCase();
-      return estado != 'ausente';
-    }).toList();
-
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -1013,7 +950,7 @@ class _ActivarClaseState extends State<ActivarClase> {
             ),
           ),
         ),
-        if (registrosVisibles.isEmpty)
+        if (registros.isEmpty)
           const Center(
             child: Padding(
               padding: EdgeInsets.all(16.0),
@@ -1023,42 +960,30 @@ class _ActivarClaseState extends State<ActivarClase> {
               ),
             ),
           ),
-        ...registrosVisibles.take(5).map((doc) {
-          final datos = doc.data() as Map<String, dynamic>? ?? {};
-          final String nombre = datos['nombre']?.toString() ?? 'Desconocido';
-          final String codigo = datos['codigo']?.toString() ?? 'N/A';
-          final String estado = (datos['estado'] ?? 'presente')
-              .toString()
-              .trim()
-              .toLowerCase();
+        ...registros.take(5).map((doc) {
+          var datos = doc.data() as Map<String, dynamic>;
+          String nombre = datos['nombre'] ?? 'Desconocido';
+          String codigo = datos['codigo'] ?? 'N/A';
+          String estado = datos['estado'] ?? 'presente';
 
-          final Timestamp? horaRegistro = datos['horaRegistro'] as Timestamp?;
-          String horaTexto = '--:--';
+          Timestamp? horaRegistro = datos['horaRegistro'];
+          String horaTexto = "--:--";
           if (horaRegistro != null) {
-            final DateTime d = horaRegistro.toDate();
+            DateTime d = horaRegistro.toDate();
             horaTexto =
-                '${d.hour.toString().padLeft(2, '0')}:${d.minute.toString().padLeft(2, '0')}:${d.second.toString().padLeft(2, '0')}';
+                "${d.hour.toString().padLeft(2, '0')}:${d.minute.toString().padLeft(2, '0')}:${d.second.toString().padLeft(2, '0')}";
           }
 
-          final bool aTiempo = estado == 'presente' || estado == 'justificado';
-          final String estadoTexto = estado == 'justificado'
-              ? 'Justificado'
-              : (aTiempo ? 'A tiempo' : 'Retardo');
+          bool aTiempo = estado == 'presente';
+          String estadoTexto = aTiempo ? 'A tiempo' : 'Retardo';
 
-          final List<String> partesNombre = nombre
-              .trim()
-              .split(RegExp(r'\s+'))
-              .where((p) => p.isNotEmpty)
-              .toList();
-          String iniciales = '';
+          List<String> partesNombre = nombre.split(' ');
+          String iniciales = "";
           if (partesNombre.isNotEmpty) {
             iniciales += partesNombre[0][0].toUpperCase();
           }
           if (partesNombre.length > 1) {
             iniciales += partesNombre[1][0].toUpperCase();
-          }
-          if (iniciales.isEmpty) {
-            iniciales = 'E';
           }
 
           return Padding(
@@ -1156,6 +1081,10 @@ class _ActivarClaseState extends State<ActivarClase> {
           width: double.infinity,
           child: OutlinedButton.icon(
             onPressed: () {
+              DateTime ahora = DateTime.now();
+              String idDeHoy =
+                  "${ahora.year}-${ahora.month.toString().padLeft(2, '0')}-${ahora.day.toString().padLeft(2, '0')}";
+
               Navigator.push(
                 context,
                 MaterialPageRoute(
@@ -1163,7 +1092,7 @@ class _ActivarClaseState extends State<ActivarClase> {
                     cursoId: widget.cursoId,
                     nombreAsignatura: widget.titulo,
                     salon: widget.salon,
-                    sesionId: _fechaHoy,
+                    sesionId: idDeHoy,
                   ),
                 ),
               );
@@ -1191,7 +1120,7 @@ class _ActivarClaseState extends State<ActivarClase> {
         SizedBox(
           width: double.infinity,
           child: ElevatedButton.icon(
-            onPressed: _finalizando ? null : _alternarPausaRegistro,
+            onPressed: _alternarPausaRegistro,
             icon: Icon(
               _registroPausado
                   ? Icons.play_circle_outline
@@ -1226,24 +1155,13 @@ class _ActivarClaseState extends State<ActivarClase> {
         SizedBox(
           width: double.infinity,
           child: ElevatedButton.icon(
-            onPressed: _finalizando ? null : _confirmarFinalizarClase,
-            icon: _finalizando
-                ? const SizedBox(
-                    width: 18,
-                    height: 18,
-                    child: CircularProgressIndicator(
-                      color: Colors.white,
-                      strokeWidth: 2,
-                    ),
-                  )
-                : const Icon(Icons.check_circle_outline, size: 18),
-            label: FittedBox(
+            onPressed: _finalizarClase,
+            icon: const Icon(Icons.check_circle_outline, size: 18),
+            label: const FittedBox(
               fit: BoxFit.scaleDown,
               child: Text(
-                _finalizando
-                    ? 'Consolidando Asistencia...'
-                    : 'Finalizar Clase y Consolidar',
-                style: const TextStyle(fontWeight: FontWeight.bold),
+                'Finalizar Clase y Consolidar',
+                style: TextStyle(fontWeight: FontWeight.bold),
               ),
             ),
             style: ElevatedButton.styleFrom(
@@ -1279,251 +1197,104 @@ class _ActivarClaseState extends State<ActivarClase> {
       _iniciarTimerRotacion();
       _sesionRef.update({'estado': 'activa'});
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: const Text('Registro reanudado.'),
-          backgroundColor: _colorPrimario,
+        const SnackBar(
+          content: Text('Registro reanudado.'),
+          backgroundColor: Color(0xFF00382A),
         ),
       );
     }
   }
 
-  void _confirmarFinalizarClase() {
-    showDialog(
-      context: context,
-      builder: (dialogContext) => AlertDialog(
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-        title: const Text(
-          'Finalizar y Consolidar Clase',
-          style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
-        ),
-        content: const Text(
-          'Se cerrará el registro QR y se marcarán como ausentes los estudiantes matriculados que no registraron asistencia. ¿Deseas continuar?',
-          style: TextStyle(fontSize: 13),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(dialogContext),
-            child: const Text(
-              'Cancelar',
-              style: TextStyle(color: Colors.black54),
-            ),
-          ),
-          ElevatedButton(
-            style: ElevatedButton.styleFrom(
-              backgroundColor: _colorPrimario,
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(10),
-              ),
-            ),
-            onPressed: () {
-              Navigator.pop(dialogContext);
-              _finalizarClase();
-            },
-            child: const Text(
-              'Consolidar',
-              style: TextStyle(
-                color: Colors.white,
-                fontWeight: FontWeight.bold,
-              ),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Future<void> _finalizarClase() async {
-    if (_finalizando) return;
-    setState(() => _finalizando = true);
-
+  void _finalizarClase() {
     _timer?.cancel();
     _timerRotacion?.cancel();
 
-    try {
-      final firestore = FirebaseFirestore.instance;
-      final QuerySnapshot estudiantesSnap = await firestore
-          .collection('cursos')
-          .doc(widget.cursoId)
-          .collection('estudiantes')
-          .get();
+    _sesionRef.update({
+      'estado': 'finalizada',
+      'horaCierreReal': FieldValue.serverTimestamp(),
+    });
 
-      final QuerySnapshot asistenciasSnap = await _asistenciasRef.get();
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(
+        content: Text('Clase finalizada y consolidada con éxito.'),
+        backgroundColor: Color(0xFF00382A),
+      ),
+    );
 
-      final Set<String> identificadoresRegistrados = {};
-      int presentes = 0;
-      int retardos = 0;
-      int ausentes = 0;
-
-      for (final doc in asistenciasSnap.docs) {
-        final data = doc.data() as Map<String, dynamic>? ?? {};
-        identificadoresRegistrados.add(doc.id.trim());
-
-        final String docEst = (data['documento'] ?? '').toString().trim();
-        final String codEst = (data['codigo'] ?? '').toString().trim();
-        if (docEst.isNotEmpty) identificadoresRegistrados.add(docEst);
-        if (codEst.isNotEmpty) identificadoresRegistrados.add(codEst);
-
-        final String estado = (data['estado'] ?? '')
-            .toString()
-            .trim()
-            .toLowerCase();
-        if (estado == 'presente' || estado == 'justificado') {
-          presentes++;
-        } else if (estado == 'retardo' || estado == 'tarde') {
-          retardos++;
-        } else if (estado == 'ausente') {
-          ausentes++;
-        }
-      }
-
-      final WriteBatch batch = firestore.batch();
-
-      for (final estDoc in estudiantesSnap.docs) {
-        final estData = estDoc.data() as Map<String, dynamic>? ?? {};
-        final String idEst = estDoc.id.trim();
-        final String docEst = (estData['documento'] ?? '').toString().trim();
-        final String codEst = (estData['codigo'] ?? '').toString().trim();
-
-        final bool yaRegistrado =
-            identificadoresRegistrados.contains(idEst) ||
-            (docEst.isNotEmpty &&
-                identificadoresRegistrados.contains(docEst)) ||
-            (codEst.isNotEmpty && identificadoresRegistrados.contains(codEst));
-
-        if (!yaRegistrado) {
-          ausentes++;
-          batch.set(_asistenciasRef.doc(idEst), {
-            'nombre': estData['nombreCompleto']?.toString() ?? 'Estudiante',
-            'codigo': codEst,
-            'documento': docEst.isNotEmpty ? docEst : idEst,
-            'estado': 'ausente',
-            'horaRegistro': FieldValue.serverTimestamp(),
-            'metodo': 'cierre_sesion',
-          }, SetOptions(merge: true));
-        }
-      }
-
-      final int totalFinal = estudiantesSnap.docs.isNotEmpty
-          ? estudiantesSnap.docs.length
-          : _totalMatriculados;
-
-      batch.update(_sesionRef, {
-        'estado': 'finalizada',
-        'horaCierreReal': FieldValue.serverTimestamp(),
-        'totalPresentes': presentes,
-        'totalRetardos': retardos,
-        'totalAusentes': ausentes,
-        'totalMatriculados': totalFinal,
-      });
-
-      await batch.commit();
-
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: const Text('Clase finalizada y consolidada con éxito.'),
-          backgroundColor: _colorPrimario,
-        ),
-      );
-      Navigator.pop(context);
-    } catch (e) {
-      if (!mounted) return;
-      setState(() => _finalizando = false);
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text('Error al consolidar la clase: $e'),
-          backgroundColor: const Color(0xFFB3261E),
-        ),
-      );
-    }
+    Navigator.pop(context);
   }
 
-  void _mostrarQRAmpliado(BuildContext context, String codigoInicial) {
+  void _mostrarQRAmpliado(BuildContext context, String codigoReal) {
     showDialog(
       context: context,
-      builder: (BuildContext dialogContext) {
+      builder: (BuildContext context) {
         return Dialog(
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(24),
           ),
           backgroundColor: _colorPrimario,
           insetPadding: const EdgeInsets.all(20),
-          child: StreamBuilder<DocumentSnapshot>(
-            stream: _sesionRef.snapshots(),
-            builder: (context, snapshot) {
-              String codigoVivo = codigoInicial;
-              if (snapshot.hasData && snapshot.data!.exists) {
-                final data =
-                    snapshot.data!.data() as Map<String, dynamic>? ?? {};
-                codigoVivo = data['codigoQR']?.toString() ?? codigoInicial;
-              }
-
-              return Padding(
-                padding: const EdgeInsets.all(24.0),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
+          child: Padding(
+            padding: const EdgeInsets.all(24.0),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                      children: [
-                        const Text(
-                          'PROYECCIÓN EN AULA',
-                          style: TextStyle(
-                            color: Colors.white70,
-                            fontSize: 12,
-                            fontWeight: FontWeight.bold,
-                            letterSpacing: 2,
-                          ),
-                        ),
-                        Container(
-                          decoration: BoxDecoration(
-                            color: Colors.white.withValues(alpha: 0.1),
-                            shape: BoxShape.circle,
-                          ),
-                          child: IconButton(
-                            icon: const Icon(Icons.close, color: Colors.white),
-                            onPressed: () => Navigator.pop(dialogContext),
-                          ),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 32),
-                    Container(
-                      padding: const EdgeInsets.all(16),
-                      decoration: BoxDecoration(
-                        color: Colors.white,
-                        borderRadius: BorderRadius.circular(16),
-                      ),
-                      child: QrImageView(
-                        data: codigoVivo,
-                        version: QrVersions.auto,
-                        size: 260.0,
-                        backgroundColor: Colors.white,
-                      ),
-                    ),
-                    const SizedBox(height: 32),
-                    FittedBox(
-                      fit: BoxFit.scaleDown,
-                      child: Text(
-                        codigoVivo,
-                        style: const TextStyle(
-                          fontSize: 52,
-                          fontWeight: FontWeight.bold,
-                          color: Colors.white,
-                          letterSpacing: 8,
-                        ),
-                      ),
-                    ),
-                    const SizedBox(height: 16),
                     const Text(
-                      'Escanea el código o ingresa el PIN en la app',
-                      style: TextStyle(color: Colors.white70, fontSize: 12),
-                      textAlign: TextAlign.center,
+                      'PROYECCIÓN EN AULA',
+                      style: TextStyle(
+                        color: Colors.white70,
+                        fontSize: 12,
+                        fontWeight: FontWeight.bold,
+                        letterSpacing: 2,
+                      ),
+                    ),
+                    Container(
+                      decoration: BoxDecoration(
+                        color: Colors.white.withValues(alpha: 0.1),
+                        shape: BoxShape.circle,
+                      ),
+                      child: IconButton(
+                        icon: const Icon(Icons.close, color: Colors.white),
+                        onPressed: () => Navigator.pop(context),
+                      ),
                     ),
                   ],
                 ),
-              );
-            },
+                const SizedBox(height: 32),
+                Container(
+                  padding: const EdgeInsets.all(16),
+                  decoration: BoxDecoration(
+                    color: Colors.white,
+                    borderRadius: BorderRadius.circular(16),
+                  ),
+                  child: QrImageView(
+                    data: codigoReal,
+                    version: QrVersions.auto,
+                    size: 260.0,
+                    backgroundColor: Colors.white,
+                  ),
+                ),
+                const SizedBox(height: 32),
+                Text(
+                  codigoReal,
+                  style: const TextStyle(
+                    fontSize: 52,
+                    fontWeight: FontWeight.bold,
+                    color: Colors.white,
+                    letterSpacing: 8,
+                  ),
+                ),
+                const SizedBox(height: 16),
+                const Text(
+                  'Escanea el código o ingresa el PIN en la app',
+                  style: TextStyle(color: Colors.white70, fontSize: 12),
+                  textAlign: TextAlign.center,
+                ),
+              ],
+            ),
           ),
         );
       },

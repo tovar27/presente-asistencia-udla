@@ -15,7 +15,7 @@ class RevisarJustificacionesScreen extends StatefulWidget {
     super.key,
     required this.cursoId,
     required this.nombreAsignatura,
-    required this.codigo,
+    this.codigo = '',
   });
 
   @override
@@ -598,9 +598,9 @@ class _RevisarJustificacionesScreenState
             ),
           ),
           const SizedBox(height: 4),
-          Text(
-            'Código: ${widget.codigo}',
-            style: const TextStyle(fontSize: 12, color: Colors.black54),
+          const Text(
+            'Ingeniería de Sistemas • Universidad de la Amazonia',
+            style: TextStyle(fontSize: 12, color: Colors.black54),
           ),
         ],
       ),

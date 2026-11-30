@@ -33,6 +33,18 @@ class _DetalleCursoEstudianteState extends State<DetalleCursoEstudiante> {
     _cargarIdentidadEstudiante();
   }
 
+  int _obtenerHorasPorSesionCurso(Map<String, dynamic> curso) {
+    if (curso['horasPorSesion'] is num &&
+        (curso['horasPorSesion'] as num) > 0) {
+      return (curso['horasPorSesion'] as num).toInt();
+    }
+    final String horario = (curso['horario'] ?? '').toString();
+    if (horario.contains('(3h')) {
+      return 3;
+    }
+    return 2;
+  }
+
   Future<void> _cargarIdentidadEstudiante() async {
     final User? user = FirebaseAuth.instance.currentUser;
     if (user == null) return;
@@ -87,6 +99,10 @@ class _DetalleCursoEstudianteState extends State<DetalleCursoEstudiante> {
                 ? (cursoSnapshot.data!.data() as Map<String, dynamic>)
                 : widget.datosCurso;
 
+            final int horasPorSesionCurso = _obtenerHorasPorSesionCurso(
+              cursoActual,
+            );
+
             return StreamBuilder<QuerySnapshot>(
               stream: FirebaseFirestore.instance
                   .collection('cursos')
@@ -98,7 +114,10 @@ class _DetalleCursoEstudianteState extends State<DetalleCursoEstudiante> {
                     sesionesSnapshot.hasData ? sesionesSnapshot.data!.docs : [];
 
                 return FutureBuilder<_ResumenAsistenciaCurso>(
-                  future: _calcularResumenAsistencia(sesionesDocs),
+                  future: _calcularResumenAsistencia(
+                    sesionesDocs,
+                    horasPorSesionPorDefecto: horasPorSesionCurso,
+                  ),
                   builder: (context, resumenSnapshot) {
                     final _ResumenAsistenciaCurso resumen =
                         resumenSnapshot.data ??
@@ -145,8 +164,9 @@ class _DetalleCursoEstudianteState extends State<DetalleCursoEstudiante> {
   }
 
   Future<_ResumenAsistenciaCurso> _calcularResumenAsistencia(
-    List<QueryDocumentSnapshot> sesionesDocs,
-  ) async {
+    List<QueryDocumentSnapshot> sesionesDocs, {
+    required int horasPorSesionPorDefecto,
+  }) async {
     if (sesionesDocs.isEmpty) {
       return const _ResumenAsistenciaCurso.vacio();
     }
@@ -179,13 +199,14 @@ class _DetalleCursoEstudianteState extends State<DetalleCursoEstudiante> {
           estadoSesion == 'en_curso' ||
           sesionData['activa'] == true;
 
-      final int duracionHoras = (sesionData['duracionHoras'] is num)
+      final int duracionHoras =
+          (sesionData['duracionHoras'] is num &&
+              (sesionData['duracionHoras'] as num) > 0)
           ? (sesionData['duracionHoras'] as num).toInt()
-          : 2;
+          : horasPorSesionPorDefecto;
 
       String? estadoAsistencia;
 
-      // 1. Buscar en la subcolección asistencias por cualquiera de los IDs del estudiante
       for (final String id in ids) {
         final DocumentSnapshot asistDoc = await sesionDoc.reference
             .collection('asistencias')
@@ -202,7 +223,6 @@ class _DetalleCursoEstudianteState extends State<DetalleCursoEstudiante> {
         }
       }
 
-      // 2. Fallback al mapa registrosAsistencia si el docente consolidó lista manual
       if (estadoAsistencia == null || estadoAsistencia.isEmpty) {
         final dynamic rawRegistros = sesionData['registrosAsistencia'];
         if (rawRegistros is Map) {
@@ -371,13 +391,14 @@ class _DetalleCursoEstudianteState extends State<DetalleCursoEstudiante> {
     final String horarioRaw = (curso['horario'] ?? 'Horario por definir')
         .toString();
     final String horarioLimpio = horarioRaw.split('(').first.trim();
+    final int horasPorSesion = _obtenerHorasPorSesionCurso(curso);
 
     if (rawDias is List && rawDias.isNotEmpty) {
       final List<String> dias = rawDias.map((d) => d.toString()).toList();
       final String textoDias = dias.length == 1
           ? dias.first
           : '${dias.sublist(0, dias.length - 1).join(', ')} y ${dias.last}';
-      final int horasSemanales = dias.length * 2;
+      final int horasSemanales = dias.length * horasPorSesion;
       return '$textoDias • $horarioLimpio ($horasSemanales hrs/sem)';
     }
 
@@ -408,8 +429,8 @@ class _DetalleCursoEstudianteState extends State<DetalleCursoEstudiante> {
   }
 
   Widget _construirTarjetaInfoCurso(Map<String, dynamic> curso) {
-    final String codigo = (curso['codigo'] ?? 'ASIG').toString().trim();
-    final String grupo = (curso['grupo'] ?? 'Grupo 01').toString().trim();
+    final String codigo = (curso['codigo'] ?? '').toString().trim();
+    final String grupo = (curso['grupo'] ?? 'Grupo A').toString().trim();
     final String nombreAsignatura =
         (curso['nombreAsignatura'] ?? 'Asignatura sin nombre').toString();
     final String docenteUid = (curso['docenteUid'] ?? '').toString().trim();
@@ -441,25 +462,27 @@ class _DetalleCursoEstudianteState extends State<DetalleCursoEstudiante> {
                   children: [
                     Row(
                       children: [
-                        Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 8,
-                            vertical: 3,
-                          ),
-                          decoration: BoxDecoration(
-                            color: const Color(0xFFFDECEE),
-                            borderRadius: BorderRadius.circular(8),
-                          ),
-                          child: Text(
-                            codigo,
-                            style: const TextStyle(
-                              fontSize: 11,
-                              fontWeight: FontWeight.bold,
-                              color: _colorEstudiante,
+                        if (codigo.isNotEmpty) ...[
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 8,
+                              vertical: 3,
+                            ),
+                            decoration: BoxDecoration(
+                              color: const Color(0xFFFDECEE),
+                              borderRadius: BorderRadius.circular(8),
+                            ),
+                            child: Text(
+                              codigo,
+                              style: const TextStyle(
+                                fontSize: 11,
+                                fontWeight: FontWeight.bold,
+                                color: _colorEstudiante,
+                              ),
                             ),
                           ),
-                        ),
-                        const SizedBox(width: 8),
+                          const SizedBox(width: 8),
+                        ],
                         Flexible(
                           child: Container(
                             padding: const EdgeInsets.symmetric(
