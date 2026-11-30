@@ -24,11 +24,11 @@ class _EstadoAsistenciaEstudiante extends State<AsistenciaEstudiante> {
 
   final User? _usuarioActual = FirebaseAuth.instance.currentUser;
 
-  final List<TextEditingController> _controladoresToken = List.generate(
-    6,
-    (_) => TextEditingController(),
-  );
-  final List<FocusNode> _nodosToken = List.generate(6, (_) => FocusNode());
+  final TextEditingController _tokenController = TextEditingController();
+  final FocusNode _tokenFocusNode = FocusNode();
+
+  Stream<QuerySnapshot>? _inscripcionesStream;
+  String _documentoStreamActual = '';
 
   String _nombreEstudiante = 'Estudiante';
   String _documentoEstudiante = '';
@@ -38,18 +38,31 @@ class _EstadoAsistenciaEstudiante extends State<AsistenciaEstudiante> {
   @override
   void initState() {
     super.initState();
+    _tokenFocusNode.addListener(_alCambiarFocoToken);
     _cargarPerfilEstudiante();
+  }
+
+  void _alCambiarFocoToken() {
+    if (mounted) setState(() {});
   }
 
   @override
   void dispose() {
-    for (final c in _controladoresToken) {
-      c.dispose();
-    }
-    for (final f in _nodosToken) {
-      f.dispose();
-    }
+    _tokenFocusNode.removeListener(_alCambiarFocoToken);
+    _tokenController.dispose();
+    _tokenFocusNode.dispose();
     super.dispose();
+  }
+
+  Stream<QuerySnapshot> _obtenerStreamInscripciones(String documento) {
+    if (_inscripcionesStream == null || _documentoStreamActual != documento) {
+      _documentoStreamActual = documento;
+      _inscripcionesStream = FirebaseFirestore.instance
+          .collectionGroup('estudiantes')
+          .where('documento', isEqualTo: documento)
+          .snapshots();
+    }
+    return _inscripcionesStream!;
   }
 
   String _obtenerIniciales(String nombre) {
@@ -122,6 +135,103 @@ class _EstadoAsistenciaEstudiante extends State<AsistenciaEstudiante> {
     return '--:--';
   }
 
+  void _mostrarDialogoExitoToken({
+    required String nombreAsignatura,
+    required String horaMarcacion,
+    required bool fueRetardo,
+    required int toleranciaMin,
+  }) {
+    final bool puedeVolverAtras = Navigator.canPop(context);
+
+    showDialog(
+      context: context,
+      barrierDismissible: false,
+      builder: (dialogContext) => AlertDialog(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
+        contentPadding: const EdgeInsets.all(24),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Container(
+              padding: const EdgeInsets.all(16),
+              decoration: BoxDecoration(
+                color: fueRetardo
+                    ? const Color(0xFFFDECEE)
+                    : const Color(0xFFD1E7DD),
+                shape: BoxShape.circle,
+              ),
+              child: Icon(
+                Icons.check_circle_rounded,
+                size: 48,
+                color: fueRetardo ? _colorEstudiante : _colorVerdeOscuro,
+              ),
+            ),
+            const SizedBox(height: 16),
+            Text(
+              fueRetardo
+                  ? '¡Asistencia registrada con retardo!'
+                  : '¡Asistencia registrada a tiempo!',
+              textAlign: TextAlign.center,
+              style: TextStyle(
+                fontSize: 18,
+                fontWeight: FontWeight.bold,
+                color: fueRetardo ? _colorEstudiante : _colorVerdeOscuro,
+              ),
+            ),
+            const SizedBox(height: 8),
+            Text(
+              nombreAsignatura,
+              textAlign: TextAlign.center,
+              style: const TextStyle(
+                fontSize: 14,
+                fontWeight: FontWeight.bold,
+                color: Colors.black87,
+              ),
+            ),
+            const SizedBox(height: 6),
+            Text(
+              fueRetardo
+                  ? '$horaMarcacion • Fuera de los $toleranciaMin min de tolerancia'
+                  : '$horaMarcacion • Dentro de la tolerancia de $toleranciaMin min',
+              textAlign: TextAlign.center,
+              style: const TextStyle(fontSize: 12, color: Colors.black54),
+            ),
+            const SizedBox(height: 22),
+            SizedBox(
+              width: double.infinity,
+              height: 48,
+              child: ElevatedButton(
+                onPressed: () {
+                  Navigator.pop(dialogContext);
+                  if (puedeVolverAtras && mounted) {
+                    Navigator.pop(context);
+                  }
+                },
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: fueRetardo
+                      ? _colorEstudiante
+                      : _colorVerdeOscuro,
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(14),
+                  ),
+                  elevation: 0,
+                ),
+                child: Text(
+                  puedeVolverAtras ? 'Listo, volver a Inicio' : 'Entendido',
+                  style: const TextStyle(
+                    fontSize: 14,
+                    fontWeight: FontWeight.bold,
+                    color: Colors.white,
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
   Future<void> _validarToken({
     required bool haySesionActiva,
     required String? cursoId,
@@ -129,30 +239,32 @@ class _EstadoAsistenciaEstudiante extends State<AsistenciaEstudiante> {
     required String nombreAsignatura,
   }) async {
     if (!haySesionActiva || cursoId == null || sesionId == null) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text(
-            'No hay ninguna sesión de clase activa en este momento.',
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(
+          const SnackBar(
+            content: Text(
+              'No hay ninguna sesión de clase activa en este momento.',
+            ),
+            backgroundColor: _colorEstudiante,
           ),
-          backgroundColor: _colorEstudiante,
-        ),
-      );
+        );
       return;
     }
 
-    final String tokenIngresado = _controladoresToken
-        .map((c) => c.text.trim())
-        .join();
+    final String tokenIngresado = _tokenController.text.trim();
 
     if (tokenIngresado.length < 6) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text(
-            'Ingresa los 6 dígitos del token entregado por el docente.',
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(
+          const SnackBar(
+            content: Text(
+              'Ingresa los 6 dígitos del token entregado por el docente.',
+            ),
+            backgroundColor: _colorEstudiante,
           ),
-          backgroundColor: _colorEstudiante,
-        ),
-      );
+        );
       return;
     }
 
@@ -171,30 +283,26 @@ class _EstadoAsistenciaEstudiante extends State<AsistenciaEstudiante> {
     setState(() => _validandoToken = false);
 
     if (!resultado.exito) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(resultado.mensaje),
-          backgroundColor: _colorEstudiante,
-        ),
-      );
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(
+          SnackBar(
+            content: Text(resultado.mensaje),
+            backgroundColor: _colorEstudiante,
+          ),
+        );
       return;
     }
 
-    for (final c in _controladoresToken) {
-      c.clear();
-    }
+    _tokenController.clear();
 
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text(
-          resultado.fueRetardo
-              ? 'Asistencia registrada con retardo en $nombreAsignatura'
-              : '¡Asistencia registrada a tiempo en $nombreAsignatura!',
-        ),
-        backgroundColor: resultado.fueRetardo
-            ? _colorEstudiante
-            : _colorVerdeOscuro,
+    _mostrarDialogoExitoToken(
+      nombreAsignatura: nombreAsignatura,
+      horaMarcacion: _formatearHora12h(
+        resultado.horaMarcacion ?? DateTime.now(),
       ),
+      fueRetardo: resultado.fueRetardo,
+      toleranciaMin: resultado.toleranciaMin,
     );
   }
 
@@ -211,12 +319,10 @@ class _EstadoAsistenciaEstudiante extends State<AsistenciaEstudiante> {
             : _documentoEstudiante.isEmpty
             ? _construirContenidoSinCurso()
             : StreamBuilder<QuerySnapshot>(
-                stream: FirebaseFirestore.instance
-                    .collectionGroup('estudiantes')
-                    .where('documento', isEqualTo: _documentoEstudiante)
-                    .snapshots(),
+                stream: _obtenerStreamInscripciones(_documentoEstudiante),
                 builder: (context, snapshot) {
-                  if (snapshot.connectionState == ConnectionState.waiting) {
+                  if (snapshot.connectionState == ConnectionState.waiting &&
+                      !snapshot.hasData) {
                     return const Center(
                       child: CircularProgressIndicator(color: _colorEstudiante),
                     );
@@ -296,11 +402,19 @@ class _EstadoAsistenciaEstudiante extends State<AsistenciaEstudiante> {
 
   PreferredSizeWidget _construirAppBar() {
     final String iniciales = _obtenerIniciales(_nombreEstudiante);
+    final bool mostrarBotonAtras = Navigator.canPop(context);
 
     return AppBar(
       backgroundColor: _colorFondo,
       elevation: 0,
-      titleSpacing: 16,
+      automaticallyImplyLeading: false,
+      leading: mostrarBotonAtras
+          ? IconButton(
+              icon: const Icon(Icons.arrow_back, color: Colors.black87),
+              onPressed: () => Navigator.pop(context),
+            )
+          : null,
+      titleSpacing: mostrarBotonAtras ? 0 : 16,
       title: const Row(
         children: [
           Icon(Icons.hourglass_top_rounded, color: _colorEstudiante, size: 22),
@@ -502,6 +616,87 @@ class _EstadoAsistenciaEstudiante extends State<AsistenciaEstudiante> {
           },
         );
       },
+    );
+  }
+
+  Widget _construirCampoPinEstable(bool habilitarEntrada) {
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTap: habilitarEntrada ? () => _tokenFocusNode.requestFocus() : null,
+      child: Stack(
+        alignment: Alignment.center,
+        children: [
+          AnimatedBuilder(
+            animation: _tokenController,
+            builder: (context, _) {
+              final String textoActual = _tokenController.text;
+              final bool tieneFoco = _tokenFocusNode.hasFocus;
+
+              return Row(
+                children: List.generate(6, (index) {
+                  final bool tieneDigito = index < textoActual.length;
+                  final String digito = tieneDigito ? textoActual[index] : '•';
+                  final bool esCasillaActiva =
+                      habilitarEntrada &&
+                      tieneFoco &&
+                      (index == textoActual.length ||
+                          (textoActual.length == 6 && index == 5));
+
+                  return Expanded(
+                    child: Container(
+                      height: 48,
+                      margin: EdgeInsets.only(right: index < 5 ? 6 : 0),
+                      alignment: Alignment.center,
+                      decoration: BoxDecoration(
+                        color: habilitarEntrada
+                            ? const Color(0xFFFAFAFC)
+                            : const Color(0xFFF3F4F6),
+                        borderRadius: BorderRadius.circular(12),
+                        border: Border.all(
+                          color: esCasillaActiva
+                              ? _colorEstudiante
+                              : (habilitarEntrada
+                                    ? const Color(0xFFD1D5DB)
+                                    : const Color(0xFFE5E7EB)),
+                          width: esCasillaActiva ? 1.8 : 1.2,
+                        ),
+                      ),
+                      child: Text(
+                        digito,
+                        style: TextStyle(
+                          fontSize: 18,
+                          fontWeight: FontWeight.bold,
+                          color: tieneDigito ? Colors.black87 : Colors.black45,
+                        ),
+                      ),
+                    ),
+                  );
+                }),
+              );
+            },
+          ),
+          Positioned.fill(
+            child: Opacity(
+              opacity: 0.0,
+              child: TextField(
+                enabled: habilitarEntrada,
+                controller: _tokenController,
+                focusNode: _tokenFocusNode,
+                keyboardType: TextInputType.number,
+                textInputAction: TextInputAction.done,
+                maxLength: 6,
+                enableInteractiveSelection: false,
+                showCursor: false,
+                inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+                decoration: const InputDecoration(
+                  counterText: '',
+                  border: InputBorder.none,
+                ),
+              ),
+            ),
+          ),
+        ],
+      ),
     );
   }
 
@@ -737,75 +932,7 @@ class _EstadoAsistenciaEstudiante extends State<AsistenciaEstudiante> {
                   ],
                 ),
                 const SizedBox(height: 14),
-                Row(
-                  children: List.generate(6, (index) {
-                    return Expanded(
-                      child: Padding(
-                        padding: EdgeInsets.only(right: index < 5 ? 6 : 0),
-                        child: SizedBox(
-                          height: 48,
-                          child: TextField(
-                            enabled: habilitarEntrada,
-                            controller: _controladoresToken[index],
-                            focusNode: _nodosToken[index],
-                            textAlign: TextAlign.center,
-                            keyboardType: TextInputType.number,
-                            maxLength: 1,
-                            inputFormatters: [
-                              FilteringTextInputFormatter.digitsOnly,
-                            ],
-                            style: const TextStyle(
-                              fontSize: 18,
-                              fontWeight: FontWeight.bold,
-                              color: Colors.black87,
-                            ),
-                            decoration: InputDecoration(
-                              counterText: '',
-                              hintText: '•',
-                              hintStyle: const TextStyle(
-                                fontSize: 18,
-                                color: Colors.black54,
-                              ),
-                              contentPadding: EdgeInsets.zero,
-                              filled: true,
-                              fillColor: habilitarEntrada
-                                  ? const Color(0xFFFAFAFC)
-                                  : const Color(0xFFF3F4F6),
-                              enabledBorder: OutlineInputBorder(
-                                borderRadius: BorderRadius.circular(12),
-                                borderSide: const BorderSide(
-                                  color: Color(0xFFD1D5DB),
-                                  width: 1.2,
-                                ),
-                              ),
-                              disabledBorder: OutlineInputBorder(
-                                borderRadius: BorderRadius.circular(12),
-                                borderSide: const BorderSide(
-                                  color: Color(0xFFE5E7EB),
-                                  width: 1.0,
-                                ),
-                              ),
-                              focusedBorder: OutlineInputBorder(
-                                borderRadius: BorderRadius.circular(12),
-                                borderSide: const BorderSide(
-                                  color: _colorEstudiante,
-                                  width: 1.8,
-                                ),
-                              ),
-                            ),
-                            onChanged: (valor) {
-                              if (valor.isNotEmpty && index < 5) {
-                                _nodosToken[index + 1].requestFocus();
-                              } else if (valor.isEmpty && index > 0) {
-                                _nodosToken[index - 1].requestFocus();
-                              }
-                            },
-                          ),
-                        ),
-                      ),
-                    );
-                  }),
-                ),
+                _construirCampoPinEstable(habilitarEntrada),
                 const SizedBox(height: 14),
                 SizedBox(
                   width: double.infinity,
@@ -1092,7 +1219,8 @@ class _EstadoAsistenciaEstudiante extends State<AsistenciaEstudiante> {
             StreamBuilder<QuerySnapshot>(
               stream: refCurso.collection('sesiones').snapshots(),
               builder: (context, snapshot) {
-                if (snapshot.connectionState == ConnectionState.waiting) {
+                if (snapshot.connectionState == ConnectionState.waiting &&
+                    !snapshot.hasData) {
                   return const Padding(
                     padding: EdgeInsets.symmetric(vertical: 16),
                     child: Center(
