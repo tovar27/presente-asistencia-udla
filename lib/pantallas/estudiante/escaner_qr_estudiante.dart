@@ -69,7 +69,13 @@ class _EstadoEscanerQrEstudiante extends State<EscanerQrEstudiante> {
     if (!mounted) return;
     Navigator.pushReplacement(
       context,
-      MaterialPageRoute(builder: (_) => const AsistenciaEstudiante()),
+      MaterialPageRoute(
+        builder: (_) => AsistenciaEstudiante(
+          cursoIdInicial: widget.cursoId,
+          sesionIdInicial: widget.sesionId,
+          enfocarTokenAlAbrir: true,
+        ),
+      ),
     );
   }
 

@@ -7,6 +7,7 @@ import 'package:flutter/services.dart';
 
 import '../../servicios/servicio_asistencia.dart';
 import 'escaner_qr_estudiante.dart';
+import 'historial_estudiante.dart';
 
 class AsistenciaEstudiante extends StatefulWidget {
   final String? cursoIdInicial;
@@ -28,7 +29,8 @@ class AsistenciaEstudiante extends StatefulWidget {
 
 class _EstadoAsistenciaEstudiante extends State<AsistenciaEstudiante> {
   static const Color _colorEstudiante = Color(0xFFB02A37);
-  static const Color _colorFondo = Color(0xFFF8F9FA);
+  static const Color _colorVerdeOscuro = Color(0xFF004D36);
+  static const Color _colorFondo = Color(0xFFF6F7FA);
 
   final User? _usuarioActual = FirebaseAuth.instance.currentUser;
   final List<TextEditingController> _controladoresOtp = List.generate(
@@ -46,7 +48,7 @@ class _EstadoAsistenciaEstudiante extends State<AsistenciaEstudiante> {
   void initState() {
     super.initState();
     _cargarDocumentoEstudiante();
-    _relojTimer = Timer.periodic(const Duration(seconds: 15), (_) {
+    _relojTimer = Timer.periodic(const Duration(seconds: 20), (_) {
       if (mounted) setState(() {});
     });
 
@@ -81,7 +83,7 @@ class _EstadoAsistenciaEstudiante extends State<AsistenciaEstudiante> {
           .doc(_usuarioActual.uid)
           .get();
 
-      if (doc.exists && mounted) {
+      if (doc.exists && doc.data() != null && mounted) {
         final Map<String, dynamic> data = doc.data() as Map<String, dynamic>;
         setState(() {
           _documentoEstudiante = (data['documento'] ?? '').toString().trim();
@@ -95,6 +97,34 @@ class _EstadoAsistenciaEstudiante extends State<AsistenciaEstudiante> {
     }
   }
 
+  String _formatearHora12h(DateTime fecha) {
+    final int hora24 = fecha.hour;
+    final String periodo = hora24 >= 12 ? 'PM' : 'AM';
+    int hora12 = hora24 % 12;
+    if (hora12 == 0) hora12 = 12;
+    return '${hora12.toString().padLeft(2, '0')}:${fecha.minute.toString().padLeft(2, '0')} $periodo';
+  }
+
+  String _formatearFechaCorta(DateTime fecha) {
+    const List<String> meses = [
+      'Ene',
+      'Feb',
+      'Mar',
+      'Abr',
+      'May',
+      'Jun',
+      'Jul',
+      'Ago',
+      'Sep',
+      'Oct',
+      'Nov',
+      'Dic',
+    ];
+    final String dia = fecha.day.toString().padLeft(2, '0');
+    final String mes = meses[(fecha.month - 1).clamp(0, 11)];
+    return '$dia $mes • ${_formatearHora12h(fecha)}';
+  }
+
   String _obtenerTokenIngresado() {
     return _controladoresOtp.map((c) => c.text.trim()).join();
   }
@@ -103,7 +133,6 @@ class _EstadoAsistenciaEstudiante extends State<AsistenciaEstudiante> {
     for (final c in _controladoresOtp) {
       c.clear();
     }
-    if (mounted) _nodosOtp.first.requestFocus();
   }
 
   void _onCambioDigitoOtp(int index, String valor) {
@@ -171,10 +200,6 @@ class _EstadoAsistenciaEstudiante extends State<AsistenciaEstudiante> {
 
     if (resultado.exito) {
       _limpiarCamposOtp();
-      await _mostrarDialogoConfirmacion(
-        resultado: resultado,
-        nombreAsignatura: nombreAsignatura,
-      );
       if (mounted && widget.cerrarAlRegistrar) {
         Navigator.pop(context, true);
       }
@@ -189,102 +214,6 @@ class _EstadoAsistenciaEstudiante extends State<AsistenciaEstudiante> {
           ),
         );
     }
-  }
-
-  Future<void> _mostrarDialogoConfirmacion({
-    required ResultadoAsistencia resultado,
-    required String nombreAsignatura,
-  }) async {
-    final DateTime hora = resultado.horaMarcacion ?? DateTime.now();
-    final String horaTxt =
-        '${hora.hour.toString().padLeft(2, '0')}:${hora.minute.toString().padLeft(2, '0')}:${hora.second.toString().padLeft(2, '0')}';
-
-    await showDialog<void>(
-      context: context,
-      barrierDismissible: false,
-      builder: (dialogContext) => AlertDialog(
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Container(
-              padding: const EdgeInsets.all(14),
-              decoration: BoxDecoration(
-                color: resultado.fueRetardo
-                    ? const Color(0xFFFEF3C7)
-                    : const Color(0xFFD1E7DD),
-                shape: BoxShape.circle,
-              ),
-              child: Icon(
-                resultado.fueRetardo
-                    ? Icons.schedule_rounded
-                    : Icons.check_circle_rounded,
-                size: 42,
-                color: resultado.fueRetardo
-                    ? const Color(0xFFB45309)
-                    : const Color(0xFF198754),
-              ),
-            ),
-            const SizedBox(height: 14),
-            Text(
-              resultado.mensaje,
-              textAlign: TextAlign.center,
-              style: const TextStyle(
-                fontSize: 16,
-                fontWeight: FontWeight.bold,
-                color: Colors.black87,
-              ),
-            ),
-            const SizedBox(height: 6),
-            Text(
-              '$nombreAsignatura\nHora de registro: $horaTxt',
-              textAlign: TextAlign.center,
-              style: const TextStyle(fontSize: 12.5, color: Colors.black54),
-            ),
-            const SizedBox(height: 18),
-            SizedBox(
-              width: double.infinity,
-              child: ElevatedButton(
-                onPressed: () => Navigator.pop(dialogContext),
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: _colorEstudiante,
-                  foregroundColor: Colors.white,
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(12),
-                  ),
-                ),
-                child: Text(
-                  widget.cerrarAlRegistrar
-                      ? 'Listo, volver a Inicio'
-                      : 'Entendido',
-                  style: const TextStyle(fontWeight: FontWeight.bold),
-                ),
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  String _calcularTextoTolerancia(Map<String, dynamic> datosSesion) {
-    final dynamic rawInicio = datosSesion['horaInicioRegistro'];
-    final int toleranciaMin = (datosSesion['tolerancia'] is num)
-        ? (datosSesion['tolerancia'] as num).toInt()
-        : 15;
-
-    if (rawInicio is Timestamp) {
-      final DateTime inicio = rawInicio.toDate();
-      final DateTime limite = inicio.add(Duration(minutes: toleranciaMin));
-      final int restantes = limite.difference(DateTime.now()).inMinutes;
-
-      if (restantes > 0) {
-        return 'Quedan $restantes min de tolerancia';
-      } else {
-        return 'Tiempo de tolerancia vencido';
-      }
-    }
-    return 'Tolerancia: $toleranciaMin min';
   }
 
   @override
@@ -317,7 +246,7 @@ class _EstadoAsistenciaEstudiante extends State<AsistenciaEstudiante> {
       titleSpacing: puedeVolver ? 0 : 16,
       title: const Row(
         children: [
-          Icon(Icons.hourglass_top_rounded, color: _colorEstudiante, size: 22),
+          Icon(Icons.hourglass_top_rounded, color: _colorVerdeOscuro, size: 22),
           SizedBox(width: 8),
           Expanded(
             child: Column(
@@ -326,7 +255,7 @@ class _EstadoAsistenciaEstudiante extends State<AsistenciaEstudiante> {
                 Text(
                   'Presente',
                   style: TextStyle(
-                    color: Colors.black87,
+                    color: _colorVerdeOscuro,
                     fontWeight: FontWeight.bold,
                     fontSize: 18,
                     height: 1.1,
@@ -371,7 +300,8 @@ class _EstadoAsistenciaEstudiante extends State<AsistenciaEstudiante> {
           .where('documento', isEqualTo: _documentoEstudiante)
           .snapshots(),
       builder: (context, snapshot) {
-        if (snapshot.connectionState == ConnectionState.waiting) {
+        if (snapshot.connectionState == ConnectionState.waiting &&
+            !snapshot.hasData) {
           return const Center(
             child: CircularProgressIndicator(color: _colorEstudiante),
           );
@@ -395,7 +325,7 @@ class _EstadoAsistenciaEstudiante extends State<AsistenciaEstudiante> {
               ),
           construirSinSesion: () => _construirPantallaSinClase(
             titulo: 'No hay clase activa en este momento',
-            subtitulo: 'Cuando tu docente inicie el llamado a lista, aparecerá automáticamente aquí para escanear el QR o ingresar el token.',
+            subtitulo: 'Cuando tu docente inicie el llamado a lista, aparecerá automáticamente aquí para ingresar el token o escanear el QR.',
           ),
         );
       },
@@ -421,7 +351,7 @@ class _EstadoAsistenciaEstudiante extends State<AsistenciaEstudiante> {
             child: CircularProgressIndicator(color: _colorEstudiante),
           );
         }
-        if (!cursoSnap.data!.exists) {
+        if (!cursoSnap.data!.exists || cursoSnap.data!.data() == null) {
           return _construirPantallaSinClase(
             titulo: 'Curso no disponible',
             subtitulo: 'No se encontró la información de esta asignatura.',
@@ -439,7 +369,7 @@ class _EstadoAsistenciaEstudiante extends State<AsistenciaEstudiante> {
                 child: CircularProgressIndicator(color: _colorEstudiante),
               );
             }
-            if (!sesionSnap.data!.exists) {
+            if (!sesionSnap.data!.exists || sesionSnap.data!.data() == null) {
               return _construirPantallaSinClase(
                 titulo: 'Sesión no disponible',
                 subtitulo: 'Esta sesión de asistencia ya no existe.',
@@ -457,16 +387,21 @@ class _EstadoAsistenciaEstudiante extends State<AsistenciaEstudiante> {
               builder: (context, asistSnap) {
                 final bool yaRegistrado =
                     asistSnap.hasData && asistSnap.data!.exists;
+                final Map<String, dynamic>? datosAsistencia = yaRegistrado
+                    ? (asistSnap.data!.data() as Map<String, dynamic>?)
+                    : null;
 
                 return SingleChildScrollView(
                   padding: const EdgeInsets.symmetric(
                     horizontal: 16,
-                    vertical: 12,
+                    vertical: 10,
                   ),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      _construirTarjetaClaseActiva(
+                      _construirFilaRolYEstado(datosSesion),
+                      const SizedBox(height: 10),
+                      _construirTarjetaPrincipalToken(
                         cursoId: cursoId,
                         sesionId: sesionId,
                         datosCurso: datosCurso,
@@ -474,16 +409,13 @@ class _EstadoAsistenciaEstudiante extends State<AsistenciaEstudiante> {
                         yaRegistrado: yaRegistrado,
                       ),
                       const SizedBox(height: 14),
-                      _construirTarjetaValidacionAula(),
-                      const SizedBox(height: 16),
-                      _construirTarjetaTokenDocente(
-                        cursoId: cursoId,
-                        sesionId: sesionId,
+                      _construirTarjetaEstadoYTolerancia(
                         datosSesion: datosSesion,
-                        nombreAsignatura:
-                            datosCurso['nombreAsignatura'] ?? 'Asignatura',
                         yaRegistrado: yaRegistrado,
+                        datosAsistencia: datosAsistencia,
                       ),
+                      const SizedBox(height: 14),
+                      _construirTarjetaUltimasSesiones(),
                       const SizedBox(height: 24),
                     ],
                   ),
@@ -496,7 +428,50 @@ class _EstadoAsistenciaEstudiante extends State<AsistenciaEstudiante> {
     );
   }
 
-  Widget _construirTarjetaClaseActiva({
+  Widget _construirFilaRolYEstado(Map<String, dynamic> datosSesion) {
+    final String estado = (datosSesion['estado'] ?? '')
+        .toString()
+        .toLowerCase();
+    final bool pausada = estado == 'pausado';
+
+    return Row(
+      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+      children: [
+        Container(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
+          decoration: BoxDecoration(
+            color: const Color(0xFFFDECEE),
+            borderRadius: BorderRadius.circular(20),
+          ),
+          child: const Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(Icons.school_outlined, size: 15, color: _colorEstudiante),
+              SizedBox(width: 6),
+              Text(
+                'Estudiante',
+                style: TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.bold,
+                  color: _colorEstudiante,
+                ),
+              ),
+            ],
+          ),
+        ),
+        Text(
+          pausada ? 'Registro Pausado' : 'Sesión en Vivo',
+          style: TextStyle(
+            fontSize: 12.5,
+            fontWeight: FontWeight.bold,
+            color: pausada ? const Color(0xFFB45309) : _colorEstudiante,
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _construirTarjetaPrincipalToken({
     required String cursoId,
     required String sesionId,
     required Map<String, dynamic> datosCurso,
@@ -504,31 +479,20 @@ class _EstadoAsistenciaEstudiante extends State<AsistenciaEstudiante> {
     required bool yaRegistrado,
   }) {
     final String nombreAsignatura =
-        datosCurso['nombreAsignatura'] ?? 'Asignatura en curso';
-    final String salon = datosCurso['salon'] ?? 'Salón por definir';
-    final String horarioCompleto =
-        datosCurso['horario'] ?? 'En horario de clase';
-    final String horarioLimpio = horarioCompleto.split('(').first.trim();
-    final String docenteUid = datosCurso['docenteUid'] ?? '';
+        (datosCurso['nombreAsignatura'] ?? 'Asignatura en curso').toString();
+    final String salon = (datosCurso['salon'] ?? 'Salón asignado').toString();
+    final String docenteUid = (datosCurso['docenteUid'] ?? '').toString();
 
     final String estadoSesion = (datosSesion['estado'] ?? '')
         .toString()
         .trim()
         .toLowerCase();
-    final bool sesionPausada = estadoSesion == 'pausado';
-    final bool sesionAbierta =
-        estadoSesion == 'activa' || estadoSesion == 'abierta';
-    final bool puedeEscanear = sesionAbierta && !sesionPausada && !yaRegistrado;
-
-    final String textoTolerancia = yaRegistrado
-        ? 'Asistencia confirmada'
-        : (sesionPausada
-              ? 'El docente pausó temporalmente el código'
-              : (sesionAbierta
-                    ? _calcularTextoTolerancia(datosSesion)
-                    : 'Sesión finalizada'));
+    final bool sesionHabilitada =
+        (estadoSesion == 'activa' || estadoSesion == 'abierta') &&
+        !yaRegistrado;
 
     return Container(
+      padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
         color: Colors.white,
         borderRadius: BorderRadius.circular(20),
@@ -541,367 +505,427 @@ class _EstadoAsistenciaEstudiante extends State<AsistenciaEstudiante> {
         ],
       ),
       child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Container(
-            height: 6,
-            decoration: BoxDecoration(
-              color: yaRegistrado
-                  ? const Color(0xFF198754)
-                  : (sesionPausada
-                        ? const Color(0xFFD97706)
-                        : _colorEstudiante),
-              borderRadius: const BorderRadius.vertical(
-                top: Radius.circular(20),
-              ),
+          Text(
+            nombreAsignatura,
+            style: const TextStyle(
+              fontSize: 20,
+              fontWeight: FontWeight.bold,
+              color: Colors.black87,
+              height: 1.2,
             ),
           ),
-          Padding(
-            padding: const EdgeInsets.all(16),
+          const SizedBox(height: 8),
+          FutureBuilder<DocumentSnapshot>(
+            future: docenteUid.isNotEmpty
+                ? FirebaseFirestore.instance
+                      .collection('usuarios')
+                      .doc(docenteUid)
+                      .get()
+                : null,
+            builder: (context, docSnap) {
+              String nombreDocente = 'Docente asignado';
+              if (docSnap.hasData &&
+                  docSnap.data != null &&
+                  docSnap.data!.exists) {
+                final data = docSnap.data!.data() as Map<String, dynamic>?;
+                if (data?['nombre'] != null &&
+                    data!['nombre'].toString().trim().isNotEmpty) {
+                  nombreDocente = 'Prof. ${data['nombre'].toString().trim()}';
+                }
+              }
+              return Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Padding(
+                    padding: EdgeInsets.only(top: 2),
+                    child: Icon(
+                      Icons.business_outlined,
+                      size: 14,
+                      color: _colorEstudiante,
+                    ),
+                  ),
+                  const SizedBox(width: 6),
+                  Expanded(
+                    child: Text(
+                      '$salon • Docente: $nombreDocente',
+                      style: const TextStyle(
+                        fontSize: 12.5,
+                        color: Colors.black54,
+                        height: 1.3,
+                      ),
+                    ),
+                  ),
+                ],
+              );
+            },
+          ),
+          const SizedBox(height: 16),
+          Container(
+            padding: const EdgeInsets.all(14),
+            decoration: BoxDecoration(
+              color: const Color(0xFFFAFAFC),
+              borderRadius: BorderRadius.circular(16),
+              border: Border.all(color: const Color(0xFFE5E7EB)),
+            ),
             child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Row(
                   children: [
-                    Flexible(
+                    const Icon(
+                      Icons.qr_code_2_outlined,
+                      size: 16,
+                      color: _colorEstudiante,
+                    ),
+                    const SizedBox(width: 6),
+                    const Expanded(
+                      child: Text(
+                        '¿Problemas con el código QR?',
+                        style: TextStyle(
+                          fontSize: 12.5,
+                          fontWeight: FontWeight.bold,
+                          color: Colors.black87,
+                        ),
+                      ),
+                    ),
+                    GestureDetector(
+                      onTap: sesionHabilitada
+                          ? () {
+                              Navigator.push(
+                                context,
+                                MaterialPageRoute(
+                                  builder: (_) => EscanerQrEstudiante(
+                                    cursoId: cursoId,
+                                    sesionId: sesionId,
+                                    datosCurso: datosCurso,
+                                    datosSesion: datosSesion,
+                                  ),
+                                ),
+                              );
+                            }
+                          : null,
                       child: Container(
                         padding: const EdgeInsets.symmetric(
                           horizontal: 10,
-                          vertical: 6,
+                          vertical: 4,
                         ),
                         decoration: BoxDecoration(
                           color: const Color(0xFFFDECEE),
                           borderRadius: BorderRadius.circular(20),
                         ),
-                        child: const Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Icon(
-                              Icons.circle,
-                              size: 8,
-                              color: _colorEstudiante,
-                            ),
-                            SizedBox(width: 6),
-                            Flexible(
-                              child: Text(
-                                'Clase en curso ahora',
-                                style: TextStyle(
-                                  fontSize: 11,
-                                  fontWeight: FontWeight.bold,
-                                  color: _colorEstudiante,
-                                ),
-                                overflow: TextOverflow.ellipsis,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ),
-                    const SizedBox(width: 8),
-                    Flexible(
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          const Icon(
-                            Icons.access_time,
-                            size: 14,
+                        child: const Text(
+                          'Respaldo',
+                          style: TextStyle(
+                            fontSize: 11,
+                            fontWeight: FontWeight.bold,
                             color: _colorEstudiante,
                           ),
-                          const SizedBox(width: 4),
-                          Flexible(
-                            child: Text(
-                              horarioLimpio,
-                              style: const TextStyle(
-                                fontSize: 11,
-                                fontWeight: FontWeight.bold,
-                                color: _colorEstudiante,
-                              ),
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                          ),
-                        ],
+                        ),
                       ),
                     ),
                   ],
                 ),
-                const SizedBox(height: 16),
-                const Text(
-                  'ASIGNATURA EN CURSO',
-                  style: TextStyle(
-                    fontSize: 10,
-                    fontWeight: FontWeight.bold,
-                    color: _colorEstudiante,
-                    letterSpacing: 0.5,
-                  ),
-                ),
-                const SizedBox(height: 4),
+                const SizedBox(height: 14),
                 Row(
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Expanded(
-                      child: Text(
-                        nombreAsignatura,
+                  children: List.generate(6, (index) {
+                    return SizedBox(
+                      width: 42,
+                      height: 48,
+                      child: Focus(
+                        onKeyEvent: (node, event) {
+                          if (event is KeyDownEvent &&
+                              event.logicalKey ==
+                                  LogicalKeyboardKey.backspace &&
+                              _controladoresOtp[index].text.isEmpty &&
+                              index > 0) {
+                            _controladoresOtp[index - 1].clear();
+                            _nodosOtp[index - 1].requestFocus();
+                            return KeyEventResult.handled;
+                          }
+                          return KeyEventResult.ignored;
+                        },
+                        child: TextField(
+                          controller: _controladoresOtp[index],
+                          focusNode: _nodosOtp[index],
+                          enabled: sesionHabilitada && !_validandoToken,
+                          textAlign: TextAlign.center,
+                          keyboardType: TextInputType.number,
+                          inputFormatters: [
+                            FilteringTextInputFormatter.digitsOnly,
+                          ],
+                          style: const TextStyle(
+                            fontSize: 18,
+                            fontWeight: FontWeight.bold,
+                            color: Colors.black87,
+                          ),
+                          decoration: InputDecoration(
+                            counterText: '',
+                            filled: true,
+                            fillColor: Colors.white,
+                            contentPadding: EdgeInsets.zero,
+                            enabledBorder: OutlineInputBorder(
+                              borderRadius: BorderRadius.circular(12),
+                              borderSide: const BorderSide(
+                                color: Color(0xFFD1D5DB),
+                              ),
+                            ),
+                            disabledBorder: OutlineInputBorder(
+                              borderRadius: BorderRadius.circular(12),
+                              borderSide: const BorderSide(
+                                color: Color(0xFFE5E7EB),
+                              ),
+                            ),
+                            focusedBorder: OutlineInputBorder(
+                              borderRadius: BorderRadius.circular(12),
+                              borderSide: const BorderSide(
+                                color: _colorEstudiante,
+                                width: 1.8,
+                              ),
+                            ),
+                          ),
+                          onChanged: (valor) =>
+                              _onCambioDigitoOtp(index, valor),
+                        ),
+                      ),
+                    );
+                  }),
+                ),
+                const SizedBox(height: 14),
+                SizedBox(
+                  width: double.infinity,
+                  height: 48,
+                  child: ElevatedButton.icon(
+                    onPressed: (sesionHabilitada && !_validandoToken)
+                        ? () => _validarTokenDocente(
+                            cursoId: cursoId,
+                            sesionId: sesionId,
+                            nombreAsignatura: nombreAsignatura,
+                          )
+                        : null,
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: _colorEstudiante,
+                      foregroundColor: Colors.white,
+                      disabledBackgroundColor: yaRegistrado
+                          ? _colorVerdeOscuro
+                          : const Color(0xFFE5E7EB),
+                      disabledForegroundColor: yaRegistrado
+                          ? Colors.white
+                          : Colors.black45,
+                      elevation: 0,
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                    ),
+                    icon: _validandoToken
+                        ? const SizedBox(
+                            width: 18,
+                            height: 18,
+                            child: CircularProgressIndicator(
+                              strokeWidth: 2,
+                              color: Colors.white,
+                            ),
+                          )
+                        : Icon(
+                            yaRegistrado
+                                ? Icons.check_circle_outline
+                                : Icons.pin_outlined,
+                            size: 18,
+                          ),
+                    label: Text(
+                      _validandoToken
+                          ? 'Validando token...'
+                          : (yaRegistrado
+                                ? 'Asistencia Registrada'
+                                : 'Validar Token de Docente'),
+                      style: const TextStyle(
+                        fontSize: 14,
+                        fontWeight: FontWeight.bold,
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _construirTarjetaEstadoYTolerancia({
+    required Map<String, dynamic> datosSesion,
+    required bool yaRegistrado,
+    required Map<String, dynamic>? datosAsistencia,
+  }) {
+    final int toleranciaMin = (datosSesion['tolerancia'] is num)
+        ? (datosSesion['tolerancia'] as num).toInt()
+        : 15;
+
+    DateTime? horaInicio;
+    if (datosSesion['horaInicioRegistro'] is Timestamp) {
+      horaInicio = (datosSesion['horaInicioRegistro'] as Timestamp).toDate();
+    }
+    final String horaLimiteTxt = horaInicio != null
+        ? _formatearHora12h(horaInicio.add(Duration(minutes: toleranciaMin)))
+        : 'Según configuración de sesión';
+
+    if (yaRegistrado) {
+      final String estadoAsist = (datosAsistencia?['estado'] ?? 'presente')
+          .toString()
+          .toLowerCase();
+      final bool fueRetardo = estadoAsist == 'retardo';
+
+      DateTime horaMarcacion = DateTime.now();
+      if (datosAsistencia?['horaMarcacion'] is Timestamp) {
+        horaMarcacion = (datosAsistencia!['horaMarcacion'] as Timestamp)
+            .toDate();
+      } else if (datosAsistencia?['horaRegistro'] is Timestamp) {
+        horaMarcacion = (datosAsistencia!['horaRegistro'] as Timestamp)
+            .toDate();
+      }
+
+      return Container(
+        padding: const EdgeInsets.all(16),
+        decoration: BoxDecoration(
+          color: fueRetardo ? const Color(0xFFFEF3C7) : const Color(0xFFEAF7F0),
+          borderRadius: BorderRadius.circular(18),
+          border: Border.all(
+            color: fueRetardo
+                ? const Color(0xFFFDE68A)
+                : const Color(0xFFC3E6D5),
+          ),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Padding(
+                  padding: const EdgeInsets.only(top: 2),
+                  child: Icon(
+                    fueRetardo
+                        ? Icons.schedule_rounded
+                        : Icons.verified_outlined,
+                    color: fueRetardo
+                        ? const Color(0xFFB45309)
+                        : _colorVerdeOscuro,
+                    size: 24,
+                  ),
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        fueRetardo
+                            ? '¡Asistencia registrada con retardo!'
+                            : '¡Asistencia registrada a tiempo!',
                         style: const TextStyle(
-                          fontSize: 22,
+                          fontSize: 15,
                           fontWeight: FontWeight.bold,
                           color: Colors.black87,
                           height: 1.2,
                         ),
                       ),
-                    ),
-                    const SizedBox(width: 12),
-                    Container(
-                      padding: const EdgeInsets.all(10),
-                      decoration: BoxDecoration(
-                        color: const Color(0xFFFDECEE),
-                        borderRadius: BorderRadius.circular(12),
-                      ),
-                      child: const Icon(
-                        Icons.hub_outlined,
-                        color: _colorEstudiante,
-                        size: 24,
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 12),
-                FutureBuilder<DocumentSnapshot>(
-                  future: docenteUid.isNotEmpty
-                      ? FirebaseFirestore.instance
-                            .collection('usuarios')
-                            .doc(docenteUid)
-                            .get()
-                      : null,
-                  builder: (context, docSnap) {
-                    String nombreDocente = 'Docente asignado';
-                    if (docSnap.hasData &&
-                        docSnap.data != null &&
-                        docSnap.data!.exists) {
-                      final data =
-                          docSnap.data!.data() as Map<String, dynamic>?;
-                      if (data?['nombre'] != null) {
-                        nombreDocente = 'Prof. ${data!['nombre']}';
-                      }
-                    }
-                    return Row(
-                      children: [
-                        const Icon(
-                          Icons.person_outline,
-                          size: 14,
-                          color: Colors.black54,
-                        ),
-                        const SizedBox(width: 6),
-                        Expanded(
-                          child: Text(
-                            nombreDocente,
-                            style: const TextStyle(
-                              fontSize: 13,
-                              color: Colors.black87,
-                            ),
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                        ),
-                      ],
-                    );
-                  },
-                ),
-                const SizedBox(height: 6),
-                Row(
-                  children: [
-                    const Icon(
-                      Icons.business_outlined,
-                      size: 14,
-                      color: Colors.black54,
-                    ),
-                    const SizedBox(width: 6),
-                    Expanded(
-                      child: Text(
-                        salon,
-                        style: const TextStyle(
-                          fontSize: 13,
-                          color: Colors.black87,
-                        ),
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 16),
-                Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 12,
-                    vertical: 12,
-                  ),
-                  decoration: BoxDecoration(
-                    color: yaRegistrado
-                        ? const Color(0xFFD1E7DD)
-                        : (sesionPausada
-                              ? const Color(0xFFFEF3C7)
-                              : const Color(0xFFE8EAF6)),
-                    borderRadius: BorderRadius.circular(12),
-                  ),
-                  child: Row(
-                    children: [
-                      Icon(
-                        yaRegistrado
-                            ? Icons.check_circle_outline
-                            : (sesionPausada
-                                  ? Icons.pause_circle_outline
-                                  : Icons.alarm),
-                        size: 18,
-                        color: yaRegistrado
-                            ? const Color(0xFF0F5132)
-                            : (sesionPausada
-                                  ? const Color(0xFFB45309)
-                                  : _colorEstudiante),
-                      ),
-                      const SizedBox(width: 6),
+                      const SizedBox(height: 4),
                       Text(
-                        yaRegistrado
-                            ? 'Marcado'
-                            : (sesionPausada
-                                  ? 'Registro pausado'
-                                  : (sesionAbierta
-                                        ? 'Registro abierto'
-                                        : 'Finalizada')),
-                        style: const TextStyle(
+                        fueRetardo
+                            ? '${_formatearHora12h(horaMarcacion)} • Fuera de la tolerancia de $toleranciaMin min'
+                            : '${_formatearHora12h(horaMarcacion)} • Dentro de la tolerancia de $toleranciaMin min',
+                        style: TextStyle(
                           fontSize: 12,
-                          fontWeight: FontWeight.bold,
-                          color: Colors.black87,
-                        ),
-                      ),
-                      const SizedBox(width: 8),
-                      Expanded(
-                        child: Text(
-                          textoTolerancia,
-                          textAlign: TextAlign.right,
-                          style: TextStyle(
-                            fontSize: 11,
-                            fontWeight: FontWeight.w600,
-                            color: yaRegistrado
-                                ? const Color(0xFF0F5132)
-                                : (sesionPausada
-                                      ? const Color(0xFFB45309)
-                                      : _colorEstudiante),
-                          ),
-                          maxLines: 2,
-                          overflow: TextOverflow.ellipsis,
+                          fontWeight: FontWeight.w600,
+                          color: fueRetardo
+                              ? const Color(0xFFB45309)
+                              : _colorVerdeOscuro,
                         ),
                       ),
                     ],
                   ),
                 ),
-                const SizedBox(height: 16),
-                SizedBox(
-                  width: double.infinity,
-                  height: 52,
-                  child: ElevatedButton.icon(
-                    onPressed: puedeEscanear
-                        ? () {
-                            Navigator.push(
-                              context,
-                              MaterialPageRoute(
-                                builder: (_) => EscanerQrEstudiante(
-                                  cursoId: cursoId,
-                                  sesionId: sesionId,
-                                  datosCurso: datosCurso,
-                                  datosSesion: datosSesion,
-                                ),
-                              ),
-                            );
-                          }
-                        : null,
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: _colorEstudiante,
-                      disabledBackgroundColor: yaRegistrado
-                          ? const Color(0xFF198754)
-                          : const Color(0xFFE5E7EB),
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(14),
+                const SizedBox(width: 8),
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 10,
+                    vertical: 5,
+                  ),
+                  decoration: BoxDecoration(
+                    color: fueRetardo
+                        ? const Color(0xFFB45309)
+                        : _colorVerdeOscuro,
+                    borderRadius: BorderRadius.circular(20),
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      const Icon(Icons.circle, size: 6, color: Colors.white),
+                      const SizedBox(width: 5),
+                      Text(
+                        fueRetardo ? 'Retardo' : 'A tiempo',
+                        style: const TextStyle(
+                          fontSize: 11,
+                          fontWeight: FontWeight.bold,
+                          color: Colors.white,
+                        ),
                       ),
-                      elevation: 0,
-                    ),
-                    icon: Icon(
-                      yaRegistrado
-                          ? Icons.check_circle_rounded
-                          : Icons.qr_code_scanner_rounded,
-                      color: (yaRegistrado || puedeEscanear)
-                          ? Colors.white
-                          : Colors.black45,
-                    ),
-                    label: Text(
-                      yaRegistrado
-                          ? 'Asistencia ya registrada'
-                          : 'Escanear Código QR en Aula',
-                      style: TextStyle(
-                        fontSize: 15,
-                        fontWeight: FontWeight.bold,
-                        color: (yaRegistrado || puedeEscanear)
-                            ? Colors.white
-                            : Colors.black54,
-                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+            const Divider(height: 22),
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Icon(
+                  Icons.access_time,
+                  size: 15,
+                  color: fueRetardo
+                      ? const Color(0xFFB45309)
+                      : _colorVerdeOscuro,
+                ),
+                const SizedBox(width: 6),
+                Expanded(
+                  child: Text(
+                    'Tolerancia límite: $horaLimiteTxt. Marcaciones posteriores registrarán como Fuera de tolerancia.',
+                    style: const TextStyle(
+                      fontSize: 11.5,
+                      color: Colors.black87,
+                      height: 1.35,
                     ),
                   ),
                 ),
               ],
             ),
-          ),
-        ],
-      ),
-    );
-  }
+          ],
+        ),
+      );
+    }
 
-  Widget _construirTarjetaValidacionAula() {
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+      padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
         color: Colors.white,
         borderRadius: BorderRadius.circular(16),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: 0.03),
-            blurRadius: 10,
-            offset: const Offset(0, 4),
-          ),
-        ],
+        border: Border.all(color: const Color(0xFFE5E7EB)),
       ),
       child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Container(
-            padding: const EdgeInsets.all(8),
-            decoration: const BoxDecoration(
-              color: Color(0xFFD1E7DD),
-              shape: BoxShape.circle,
-            ),
-            child: const Icon(
-              Icons.verified_user_rounded,
-              color: Color(0xFF198754),
-              size: 18,
-            ),
-          ),
-          const SizedBox(width: 12),
-          const Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  'Validación por código en aula',
-                  style: TextStyle(
-                    fontSize: 13.5,
-                    fontWeight: FontWeight.bold,
-                    color: Colors.black87,
-                  ),
-                ),
-                SizedBox(height: 2),
-                Text(
-                  'Escanea el QR o digita el token de 6 dígitos',
-                  style: TextStyle(
-                    fontSize: 12,
-                    fontWeight: FontWeight.w600,
-                    color: Color(0xFF198754),
-                  ),
-                ),
-              ],
+          const Icon(Icons.access_time, size: 18, color: _colorEstudiante),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Text(
+              'Tolerancia límite: $horaLimiteTxt ($toleranciaMin min). Marcaciones posteriores registrarán como Fuera de tolerancia.',
+              style: const TextStyle(
+                fontSize: 12,
+                color: Colors.black87,
+                height: 1.35,
+              ),
             ),
           ),
         ],
@@ -909,23 +933,9 @@ class _EstadoAsistenciaEstudiante extends State<AsistenciaEstudiante> {
     );
   }
 
-  Widget _construirTarjetaTokenDocente({
-    required String cursoId,
-    required String sesionId,
-    required Map<String, dynamic> datosSesion,
-    required String nombreAsignatura,
-    required bool yaRegistrado,
-  }) {
-    final String estadoSesion = (datosSesion['estado'] ?? '')
-        .toString()
-        .trim()
-        .toLowerCase();
-    final bool sesionHabilitada =
-        (estadoSesion == 'activa' || estadoSesion == 'abierta') &&
-        !yaRegistrado;
-
+  Widget _construirTarjetaUltimasSesiones() {
     return Container(
-      padding: const EdgeInsets.all(18),
+      padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
         color: Colors.white,
         borderRadius: BorderRadius.circular(20),
@@ -938,138 +948,211 @@ class _EstadoAsistenciaEstudiante extends State<AsistenciaEstudiante> {
         ],
       ),
       child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Container(
-            padding: const EdgeInsets.all(12),
-            decoration: const BoxDecoration(
-              color: Color(0xFFE8EAF6),
-              shape: BoxShape.circle,
-            ),
-            child: const Icon(
-              Icons.pin_outlined,
-              color: Color(0xFF3949AB),
-              size: 24,
-            ),
-          ),
-          const SizedBox(height: 12),
-          const Text(
-            'Token Numérico de Docente',
-            style: TextStyle(
-              fontSize: 16,
-              fontWeight: FontWeight.bold,
-              color: Colors.black87,
-            ),
-          ),
-          const SizedBox(height: 4),
-          const Text(
-            'Respaldo en caso de no poder escanear el código QR',
-            textAlign: TextAlign.center,
-            style: TextStyle(fontSize: 12, color: Colors.black54),
-          ),
-          const SizedBox(height: 18),
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: List.generate(6, (index) {
-              return SizedBox(
-                width: 44,
-                height: 52,
-                child: Focus(
-                  onKeyEvent: (node, event) {
-                    if (event is KeyDownEvent &&
-                        event.logicalKey == LogicalKeyboardKey.backspace &&
-                        _controladoresOtp[index].text.isEmpty &&
-                        index > 0) {
-                      _controladoresOtp[index - 1].clear();
-                      _nodosOtp[index - 1].requestFocus();
-                      return KeyEventResult.handled;
-                    }
-                    return KeyEventResult.ignored;
-                  },
-                  child: TextField(
-                    controller: _controladoresOtp[index],
-                    focusNode: _nodosOtp[index],
-                    enabled: sesionHabilitada && !_validandoToken,
-                    textAlign: TextAlign.center,
-                    keyboardType: TextInputType.number,
-                    inputFormatters: [FilteringTextInputFormatter.digitsOnly],
-                    style: const TextStyle(
-                      fontSize: 18,
-                      fontWeight: FontWeight.bold,
-                      color: Colors.black87,
+            children: [
+              const Text(
+                'Últimas 3 sesiones',
+                style: TextStyle(
+                  fontSize: 15,
+                  fontWeight: FontWeight.bold,
+                  color: Colors.black87,
+                ),
+              ),
+              GestureDetector(
+                onTap: () {
+                  Navigator.push(
+                    context,
+                    MaterialPageRoute(
+                      builder: (_) => const HistorialEstudiante(),
                     ),
-                    decoration: InputDecoration(
-                      counterText: '',
-                      filled: true,
-                      fillColor: const Color(0xFFF3F4F6),
-                      contentPadding: EdgeInsets.zero,
-                      border: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(12),
-                        borderSide: BorderSide.none,
-                      ),
-                      focusedBorder: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(12),
-                        borderSide: const BorderSide(
-                          color: _colorEstudiante,
-                          width: 1.5,
-                        ),
-                      ),
-                    ),
-                    onChanged: (valor) => _onCambioDigitoOtp(index, valor),
+                  );
+                },
+                child: const Text(
+                  'Ver historial completo',
+                  style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.bold,
+                    color: _colorEstudiante,
                   ),
                 ),
-              );
-            }),
+              ),
+            ],
           ),
-          const SizedBox(height: 18),
-          SizedBox(
-            width: double.infinity,
-            height: 50,
-            child: ElevatedButton.icon(
-              onPressed: (sesionHabilitada && !_validandoToken)
-                  ? () => _validarTokenDocente(
-                      cursoId: cursoId,
-                      sesionId: sesionId,
-                      nombreAsignatura: nombreAsignatura,
-                    )
-                  : null,
-              style: ElevatedButton.styleFrom(
-                backgroundColor: const Color(0xFFF3F4F6),
-                foregroundColor: Colors.black87,
-                disabledBackgroundColor: const Color(0xFFF3F4F6),
-                elevation: 0,
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(14),
-                ),
-              ),
-              icon: _validandoToken
-                  ? const SizedBox(
-                      width: 18,
-                      height: 18,
-                      child: CircularProgressIndicator(
-                        strokeWidth: 2,
-                        color: _colorEstudiante,
-                      ),
-                    )
-                  : const Icon(
-                      Icons.verified_user_outlined,
-                      size: 18,
-                      color: Colors.black87,
+          const SizedBox(height: 12),
+          StreamBuilder<QuerySnapshot>(
+            stream: FirebaseFirestore.instance
+                .collectionGroup('asistencias')
+                .where('documento', isEqualTo: _documentoEstudiante)
+                .snapshots(),
+            builder: (context, snap) {
+              if (snap.connectionState == ConnectionState.waiting &&
+                  !snap.hasData) {
+                return const Padding(
+                  padding: EdgeInsets.symmetric(vertical: 16),
+                  child: Center(
+                    child: CircularProgressIndicator(
+                      strokeWidth: 2,
+                      color: _colorEstudiante,
                     ),
-              label: Text(
-                _validandoToken
-                    ? 'Validando token...'
-                    : (yaRegistrado
-                          ? 'Asistencia ya registrada'
-                          : 'Validar Token de Docente'),
-                style: const TextStyle(
-                  fontSize: 14,
-                  fontWeight: FontWeight.bold,
-                ),
-              ),
-            ),
+                  ),
+                );
+              }
+
+              final List<QueryDocumentSnapshot> docs = List.of(
+                snap.data?.docs ?? [],
+              );
+
+              if (docs.isEmpty) {
+                return const Padding(
+                  padding: EdgeInsets.symmetric(vertical: 10),
+                  child: Text(
+                    'Aún no tienes sesiones registradas en tu historial.',
+                    style: TextStyle(fontSize: 12.5, color: Colors.black54),
+                  ),
+                );
+              }
+
+              docs.sort((a, b) {
+                final DateTime fechaA = _extraerFechaAsistencia(a);
+                final DateTime fechaB = _extraerFechaAsistencia(b);
+                return fechaB.compareTo(fechaA);
+              });
+
+              final List<QueryDocumentSnapshot> ultimas3 = docs
+                  .take(3)
+                  .toList();
+
+              return Column(
+                children: ultimas3
+                    .map((doc) => _itemSesionReciente(doc))
+                    .toList(),
+              );
+            },
           ),
         ],
       ),
+    );
+  }
+
+  DateTime _extraerFechaAsistencia(QueryDocumentSnapshot doc) {
+    final Map<String, dynamic> data =
+        (doc.data() as Map<String, dynamic>?) ?? {};
+    if (data['horaMarcacion'] is Timestamp) {
+      return (data['horaMarcacion'] as Timestamp).toDate();
+    }
+    if (data['horaRegistro'] is Timestamp) {
+      return (data['horaRegistro'] as Timestamp).toDate();
+    }
+    return DateTime.fromMillisecondsSinceEpoch(0);
+  }
+
+  Widget _itemSesionReciente(QueryDocumentSnapshot doc) {
+    final Map<String, dynamic> data =
+        (doc.data() as Map<String, dynamic>?) ?? {};
+    final String estado = (data['estado'] ?? 'presente')
+        .toString()
+        .toLowerCase();
+    final bool esRetardo = estado == 'retardo';
+    final DateTime fecha = _extraerFechaAsistencia(doc);
+
+    final DocumentReference? refSesion = doc.reference.parent.parent;
+    final DocumentReference? refCurso = refSesion?.parent.parent;
+
+    return FutureBuilder<List<DocumentSnapshot>>(
+      future: (refCurso != null && refSesion != null)
+          ? Future.wait([refCurso.get(), refSesion.get()])
+          : null,
+      builder: (context, infoSnap) {
+        String titulo = 'Sesión registrada';
+        if (infoSnap.hasData && infoSnap.data != null) {
+          final Map<String, dynamic>? cData =
+              infoSnap.data![0].data() as Map<String, dynamic>?;
+          final Map<String, dynamic>? sData =
+              infoSnap.data![1].data() as Map<String, dynamic>?;
+          final String asignatura = (cData?['nombreAsignatura'] ?? '')
+              .toString()
+              .trim();
+          final String tema = (sData?['tema'] ?? sData?['titulo'] ?? '')
+              .toString()
+              .trim();
+
+          if (asignatura.isNotEmpty && tema.isNotEmpty) {
+            titulo = '$asignatura • $tema';
+          } else if (asignatura.isNotEmpty) {
+            titulo = asignatura;
+          } else if (tema.isNotEmpty) {
+            titulo = tema;
+          }
+        }
+
+        return Container(
+          margin: const EdgeInsets.only(bottom: 8),
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+          decoration: BoxDecoration(
+            color: const Color(0xFFF8F9FA),
+            borderRadius: BorderRadius.circular(12),
+          ),
+          child: Row(
+            children: [
+              Icon(
+                Icons.circle,
+                size: 8,
+                color: esRetardo ? _colorEstudiante : _colorVerdeOscuro,
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      titulo,
+                      style: const TextStyle(
+                        fontSize: 13,
+                        fontWeight: FontWeight.bold,
+                        color: Colors.black87,
+                      ),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      _formatearFechaCorta(fecha),
+                      style: const TextStyle(
+                        fontSize: 11.5,
+                        color: Colors.black54,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 8),
+              Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 10,
+                  vertical: 4,
+                ),
+                decoration: BoxDecoration(
+                  color: esRetardo
+                      ? const Color(0xFFFDECEE)
+                      : const Color(0xFFD1E7DD),
+                  borderRadius: BorderRadius.circular(20),
+                ),
+                child: Text(
+                  esRetardo ? 'Retardo' : 'A tiempo',
+                  style: TextStyle(
+                    fontSize: 11,
+                    fontWeight: FontWeight.bold,
+                    color: esRetardo ? _colorEstudiante : _colorVerdeOscuro,
+                  ),
+                ),
+              ),
+            ],
+          ),
+        );
+      },
     );
   }
 
@@ -1104,7 +1187,7 @@ class _EstadoAsistenciaEstudiante extends State<AsistenciaEstudiante> {
                   shape: BoxShape.circle,
                 ),
                 child: const Icon(
-                  Icons.qr_code_2_rounded,
+                  Icons.pin_outlined,
                   color: _colorEstudiante,
                   size: 36,
                 ),

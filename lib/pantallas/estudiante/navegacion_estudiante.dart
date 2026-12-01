@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../../servicios/servicio_notificaciones.dart';
 import 'home_estudiante.dart';
 import 'asistencia_estudiante.dart';
 import 'historial_estudiante.dart';
@@ -19,10 +20,28 @@ class _EstadoNavegacionEstudiante extends State<NavegacionEstudiante> {
   final List<Widget> _pantallas = const [
     HomeEstudiante(),
     AsistenciaEstudiante(),
-
     HistorialEstudiante(),
     PerfilEstudiante(),
   ];
+
+  @override
+  void initState() {
+    super.initState();
+    ServicioNotificaciones.instancia.inicializar(
+      alAbrirNotificacion: (_) {
+        if (mounted) {
+          setState(() => _indiceActual = 1);
+        }
+      },
+    );
+    ServicioNotificaciones.instancia.iniciarEscuchaEstudiante();
+  }
+
+  @override
+  void dispose() {
+    ServicioNotificaciones.instancia.detenerEscuchaEstudiante();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -50,8 +69,8 @@ class _EstadoNavegacionEstudiante extends State<NavegacionEstudiante> {
             label: 'Cursos',
           ),
           BottomNavigationBarItem(
-            icon: Icon(Icons.location_on_outlined),
-            activeIcon: Icon(Icons.location_on),
+            icon: Icon(Icons.qr_code_scanner_outlined),
+            activeIcon: Icon(Icons.qr_code_scanner),
             label: 'Asistencia',
           ),
           BottomNavigationBarItem(

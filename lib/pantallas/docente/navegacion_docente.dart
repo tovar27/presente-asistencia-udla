@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../../servicios/servicio_notificaciones.dart';
 import 'home_docente.dart';
 import 'registrar_curso.dart';
 import 'lista_cursos_reporte.dart';
@@ -23,10 +24,32 @@ class _EstadoNavegacionDocente extends State<NavegacionDocente> {
   ];
 
   @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      ServicioNotificaciones.instancia.inicializar(
+        alAbrirNotificacion: (_) {
+          if (mounted) {
+            setState(() => _indiceActual = 0);
+          }
+        },
+      );
+      ServicioNotificaciones.instancia.iniciarEscuchaDocente();
+    });
+  }
+
+  @override
+  void dispose() {
+    ServicioNotificaciones.instancia.detenerEscuchaDocente();
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) {
     return Scaffold(
       backgroundColor: const Color(0xFFF9F9FF),
-      body: IndexedStack(index: _indiceActual, children: _pantallas),
+      body: _pantallas[_indiceActual],
       floatingActionButton: _indiceActual == 0
           ? FloatingActionButton.extended(
               onPressed: () {

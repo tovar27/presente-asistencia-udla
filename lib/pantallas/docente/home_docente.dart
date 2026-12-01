@@ -248,10 +248,6 @@ class _EstadoHomeDocente extends State<HomeDocente> {
         ],
       ),
       actions: [
-        IconButton(
-          icon: const Icon(Icons.notifications_none, color: Colors.black87),
-          onPressed: () {},
-        ),
         const Padding(
           padding: EdgeInsets.only(right: 16.0),
           child: CircleAvatar(

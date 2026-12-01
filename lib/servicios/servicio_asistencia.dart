@@ -6,6 +6,7 @@ class ResultadoAsistencia {
   final String mensaje;
   final bool fueRetardo;
   final DateTime? horaMarcacion;
+  final DateTime? horaInicioRegistro;
   final int toleranciaMin;
 
   const ResultadoAsistencia({
@@ -13,6 +14,7 @@ class ResultadoAsistencia {
     required this.mensaje,
     this.fueRetardo = false,
     this.horaMarcacion,
+    this.horaInicioRegistro,
     this.toleranciaMin = 15,
   });
 }
@@ -22,7 +24,7 @@ class ServicioAsistencia {
     return valor.replaceAll(RegExp(r'[^0-9A-Za-z]'), '').toUpperCase();
   }
 
-  /// Valida sesión en vivo, código QR/Token y duplicados,
+  /// Valida sesión en vivo, código QR/Token y duplicados (sin GPS),
   /// registrando el documento en cursos/{cursoId}/sesiones/{sesionId}/asistencias/{documento}.
   static Future<ResultadoAsistencia> registrarAsistencia({
     required String cursoId,
@@ -45,7 +47,7 @@ class ServicioAsistencia {
           .doc(usuario.uid)
           .get();
 
-      if (!perfilSnap.exists) {
+      if (!perfilSnap.exists || perfilSnap.data() == null) {
         return const ResultadoAsistencia(
           exito: false,
           mensaje:
@@ -74,7 +76,7 @@ class ServicioAsistencia {
         );
       }
 
-      // 2. Consultar estado en vivo de la sesión (evita códigos rotados o clases cerradas)
+      // 2. Consultar estado en vivo de la sesión
       final DocumentReference cursoRef = FirebaseFirestore.instance
           .collection('cursos')
           .doc(cursoId);
@@ -83,7 +85,7 @@ class ServicioAsistencia {
           .doc(sesionId);
       final DocumentSnapshot sesionSnap = await sesionRef.get();
 
-      if (!sesionSnap.exists) {
+      if (!sesionSnap.exists || sesionSnap.data() == null) {
         return const ResultadoAsistencia(
           exito: false,
           mensaje: 'La sesión de clase ya no está disponible.',
@@ -142,11 +144,13 @@ class ServicioAsistencia {
           ? (datosSesion['tolerancia'] as num).toInt()
           : 15;
       bool fueRetardo = false;
+      DateTime? horaInicio;
 
       if (datosSesion['horaInicioRegistro'] is Timestamp) {
-        final DateTime inicio = (datosSesion['horaInicioRegistro'] as Timestamp)
-            .toDate();
-        final DateTime limite = inicio.add(Duration(minutes: toleranciaMin));
+        horaInicio = (datosSesion['horaInicioRegistro'] as Timestamp).toDate();
+        final DateTime limite = horaInicio.add(
+          Duration(minutes: toleranciaMin),
+        );
         fueRetardo = ahora.isAfter(limite);
       }
 
@@ -168,10 +172,11 @@ class ServicioAsistencia {
       return ResultadoAsistencia(
         exito: true,
         mensaje: fueRetardo
-            ? 'Asistencia registrada con retardo.'
+            ? '¡Asistencia registrada con retardo!'
             : '¡Asistencia registrada a tiempo!',
         fueRetardo: fueRetardo,
         horaMarcacion: ahora,
+        horaInicioRegistro: horaInicio,
         toleranciaMin: toleranciaMin,
       );
     } on FirebaseException catch (e) {

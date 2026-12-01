@@ -23,7 +23,6 @@ class _EstadoHomeEstudiante extends State<HomeEstudiante> {
   String _nombreEstudiante = 'Cargando...';
   String _documentoEstudiante = '';
   String _programaEstudiante = 'Ingeniería de Sistemas';
-  bool _alertasActivas = true;
   bool _cargando = true;
   Timer? _relojTimer;
 
@@ -107,9 +106,7 @@ class _EstadoHomeEstudiante extends State<HomeEstudiante> {
             if (programaRaw.isNotEmpty) {
               _programaEstudiante = _formatearPrograma(programaRaw);
             }
-            if (datos?['alertasClases'] is bool) {
-              _alertasActivas = datos!['alertasClases'] as bool;
-            }
+
             _cargando = false;
           });
         } else if (mounted) {
@@ -317,29 +314,6 @@ class _EstadoHomeEstudiante extends State<HomeEstudiante> {
         ],
       ),
       actions: [
-        IconButton(
-          icon: Icon(
-            _alertasActivas
-                ? Icons.notifications_none_outlined
-                : Icons.notifications_off_outlined,
-            color: Colors.black87,
-          ),
-          onPressed: () {
-            ScaffoldMessenger.of(context)
-              ..hideCurrentSnackBar()
-              ..showSnackBar(
-                SnackBar(
-                  content: Text(
-                    _alertasActivas
-                        ? 'Las clases en vivo aparecerán aquí automáticamente.'
-                        : 'Tienes las alertas de clase desactivadas en tu perfil.',
-                  ),
-                  backgroundColor: _colorEstudiante,
-                  duration: const Duration(seconds: 2),
-                ),
-              );
-          },
-        ),
         Padding(
           padding: const EdgeInsets.only(right: 16, left: 4),
           child: CircleAvatar(

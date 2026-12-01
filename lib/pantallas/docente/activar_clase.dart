@@ -39,6 +39,7 @@ class _ActivarClaseState extends State<ActivarClase> {
   Timer? _timerRotacion;
   int _segundosRotacion = 9;
   bool _registroPausado = false;
+  bool _verificandoCierre = false;
 
   late DocumentReference _sesionRef;
   late CollectionReference _asistenciasRef;
@@ -74,12 +75,29 @@ class _ActivarClaseState extends State<ActivarClase> {
 
       String salon = 'Salón N/A';
       String bloque = 'Bloque N/A';
+      int total = 0;
+
       if (cursoDoc.exists) {
         var datos = cursoDoc.data() as Map<String, dynamic>;
+        total = (datos['totalEstudiantes'] is num)
+            ? (datos['totalEstudiantes'] as num).toInt()
+            : 0;
+        salon = datos['salon'] ?? 'Salón N/A';
+        bloque = datos['bloque'] ?? 'Bloque N/A';
+      }
+
+      if (total == 0) {
+        final estudiantesSnap = await FirebaseFirestore.instance
+            .collection('cursos')
+            .doc(widget.cursoId)
+            .collection('estudiantes')
+            .get();
+        total = estudiantesSnap.docs.length;
+      }
+
+      if (mounted) {
         setState(() {
-          _totalMatriculados = datos['totalEstudiantes'] ?? 0;
-          salon = datos['salon'] ?? 'Salón N/A';
-          bloque = datos['bloque'] ?? 'Bloque N/A';
+          _totalMatriculados = total;
         });
       }
 
@@ -106,9 +124,11 @@ class _ActivarClaseState extends State<ActivarClase> {
         }
       }
 
-      setState(() {
-        _detallesSalonProfesor = "$bloque • $salon • $nombreDocente";
-      });
+      if (mounted) {
+        setState(() {
+          _detallesSalonProfesor = "$bloque • $salon • $nombreDocente";
+        });
+      }
     } catch (e) {
       debugPrint("Error al cargar datos del curso y profesor: $e");
     }
@@ -975,14 +995,16 @@ class _ActivarClaseState extends State<ActivarClase> {
           }
 
           bool aTiempo = estado == 'presente';
-          String estadoTexto = aTiempo ? 'A tiempo' : 'Retardo';
+          String estadoTexto = aTiempo
+              ? 'A tiempo'
+              : (estado == 'retardo' ? 'Retardo' : 'Ausente');
 
-          List<String> partesNombre = nombre.split(' ');
+          List<String> partesNombre = nombre.trim().split(RegExp(r'\s+'));
           String iniciales = "";
-          if (partesNombre.isNotEmpty) {
+          if (partesNombre.isNotEmpty && partesNombre[0].isNotEmpty) {
             iniciales += partesNombre[0][0].toUpperCase();
           }
-          if (partesNombre.length > 1) {
+          if (partesNombre.length > 1 && partesNombre[1].isNotEmpty) {
             iniciales += partesNombre[1][0].toUpperCase();
           }
 
@@ -1080,23 +1102,7 @@ class _ActivarClaseState extends State<ActivarClase> {
         SizedBox(
           width: double.infinity,
           child: OutlinedButton.icon(
-            onPressed: () {
-              DateTime ahora = DateTime.now();
-              String idDeHoy =
-                  "${ahora.year}-${ahora.month.toString().padLeft(2, '0')}-${ahora.day.toString().padLeft(2, '0')}";
-
-              Navigator.push(
-                context,
-                MaterialPageRoute(
-                  builder: (context) => ListaManual(
-                    cursoId: widget.cursoId,
-                    nombreAsignatura: widget.titulo,
-                    salon: widget.salon,
-                    sesionId: idDeHoy,
-                  ),
-                ),
-              );
-            },
+            onPressed: _abrirListaManual,
             icon: const Icon(Icons.checklist_rtl, size: 18),
             label: const FittedBox(
               fit: BoxFit.scaleDown,
@@ -1155,13 +1161,24 @@ class _ActivarClaseState extends State<ActivarClase> {
         SizedBox(
           width: double.infinity,
           child: ElevatedButton.icon(
-            onPressed: _finalizarClase,
-            icon: const Icon(Icons.check_circle_outline, size: 18),
-            label: const FittedBox(
+            onPressed: _verificandoCierre ? null : _intentarFinalizarClase,
+            icon: _verificandoCierre
+                ? const SizedBox(
+                    width: 18,
+                    height: 18,
+                    child: CircularProgressIndicator(
+                      strokeWidth: 2,
+                      color: Colors.white,
+                    ),
+                  )
+                : const Icon(Icons.check_circle_outline, size: 18),
+            label: FittedBox(
               fit: BoxFit.scaleDown,
               child: Text(
-                'Finalizar Clase y Consolidar',
-                style: TextStyle(fontWeight: FontWeight.bold),
+                _verificandoCierre
+                    ? 'Verificando lista...'
+                    : 'Finalizar Clase y Consolidar',
+                style: const TextStyle(fontWeight: FontWeight.bold),
               ),
             ),
             style: ElevatedButton.styleFrom(
@@ -1176,6 +1193,20 @@ class _ActivarClaseState extends State<ActivarClase> {
           ),
         ),
       ],
+    );
+  }
+
+  void _abrirListaManual() {
+    Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (context) => ListaManual(
+          cursoId: widget.cursoId,
+          nombreAsignatura: widget.titulo,
+          salon: widget.salon,
+          sesionId: _fechaHoy,
+        ),
+      ),
     );
   }
 
@@ -1205,15 +1236,278 @@ class _ActivarClaseState extends State<ActivarClase> {
     }
   }
 
-  void _finalizarClase() {
+  Future<void> _intentarFinalizarClase() async {
+    setState(() => _verificandoCierre = true);
+
+    try {
+      final resultados = await Future.wait([
+        FirebaseFirestore.instance
+            .collection('cursos')
+            .doc(widget.cursoId)
+            .collection('estudiantes')
+            .get(),
+        _asistenciasRef.get(),
+      ]);
+
+      final QuerySnapshot estudiantesSnap = resultados[0];
+      final QuerySnapshot asistenciasSnap = resultados[1];
+
+      final Set<String> idsRegistrados = {};
+      for (final doc in asistenciasSnap.docs) {
+        idsRegistrados.add(doc.id.trim());
+        final data = (doc.data() as Map<String, dynamic>?) ?? {};
+        final String documento = (data['documento'] ?? '').toString().trim();
+        final String codigo = (data['codigo'] ?? '').toString().trim();
+        if (documento.isNotEmpty) idsRegistrados.add(documento);
+        if (codigo.isNotEmpty) idsRegistrados.add(codigo);
+      }
+
+      final List<QueryDocumentSnapshot> pendientes = [];
+      for (final estDoc in estudiantesSnap.docs) {
+        final data = (estDoc.data() as Map<String, dynamic>?) ?? {};
+        final String id = estDoc.id.trim();
+        final String documento = (data['documento'] ?? '').toString().trim();
+        final String codigo = (data['codigo'] ?? '').toString().trim();
+
+        final bool yaTieneRegistro =
+            idsRegistrados.contains(id) ||
+            (documento.isNotEmpty && idsRegistrados.contains(documento)) ||
+            (codigo.isNotEmpty && idsRegistrados.contains(codigo));
+
+        if (!yaTieneRegistro) {
+          pendientes.add(estDoc);
+        }
+      }
+
+      final int faltantes = pendientes.isNotEmpty
+          ? pendientes.length
+          : (_totalMatriculados - asistenciasSnap.docs.length).clamp(0, 999);
+
+      if (!mounted) return;
+      setState(() => _verificandoCierre = false);
+
+      if (faltantes > 0) {
+        final bool? confirmarCierre = await _mostrarAdvertenciaFaltantes(
+          faltantes: faltantes,
+          pendientes: pendientes,
+        );
+        if (confirmarCierre != true || !mounted) return;
+      }
+
+      await _ejecutarCierreClase(pendientes);
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _verificandoCierre = false);
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('Error al verificar la lista antes de cerrar: $e'),
+          backgroundColor: const Color(0xFFB02A37),
+        ),
+      );
+    }
+  }
+
+  Future<bool?> _mostrarAdvertenciaFaltantes({
+    required int faltantes,
+    required List<QueryDocumentSnapshot> pendientes,
+  }) {
+    final List<String> nombresMuestra = pendientes.take(4).map((doc) {
+      final data = (doc.data() as Map<String, dynamic>?) ?? {};
+      return (data['nombreCompleto'] ?? data['nombre'] ?? 'Estudiante')
+          .toString()
+          .trim();
+    }).toList();
+
+    return showDialog<bool>(
+      context: context,
+      barrierDismissible: false,
+      builder: (dialogContext) => AlertDialog(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+        titlePadding: const EdgeInsets.fromLTRB(20, 20, 12, 0),
+        title: Row(
+          children: [
+            Container(
+              padding: const EdgeInsets.all(8),
+              decoration: const BoxDecoration(
+                color: Color(0xFFFEF3C7),
+                shape: BoxShape.circle,
+              ),
+              child: const Icon(
+                Icons.warning_amber_rounded,
+                color: Color(0xFFB45309),
+                size: 22,
+              ),
+            ),
+            const SizedBox(width: 10),
+            const Expanded(
+              child: Text(
+                'Lista incompleta',
+                style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+              ),
+            ),
+            IconButton(
+              icon: const Icon(Icons.close, size: 20, color: Colors.black54),
+              onPressed: () => Navigator.pop(dialogContext, false),
+            ),
+          ],
+        ),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              faltantes == 1
+                  ? 'Aún falta 1 estudiante por llamar a lista en esta sesión.'
+                  : 'Aún faltan $faltantes estudiantes por llamar a lista en esta sesión.',
+              style: const TextStyle(
+                fontSize: 13.5,
+                fontWeight: FontWeight.w600,
+                color: Colors.black87,
+                height: 1.35,
+              ),
+            ),
+            if (nombresMuestra.isNotEmpty) ...[
+              const SizedBox(height: 10),
+              Container(
+                width: double.infinity,
+                padding: const EdgeInsets.all(10),
+                decoration: BoxDecoration(
+                  color: const Color(0xFFF8F9FE),
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(color: const Color(0xFFE2E8F0)),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    ...nombresMuestra.map(
+                      (nombre) => Padding(
+                        padding: const EdgeInsets.symmetric(vertical: 2),
+                        child: Text(
+                          '• $nombre',
+                          style: const TextStyle(
+                            fontSize: 12,
+                            color: Colors.black87,
+                          ),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                    ),
+                    if (pendientes.length > nombresMuestra.length)
+                      Padding(
+                        padding: const EdgeInsets.only(top: 2),
+                        child: Text(
+                          '...y ${pendientes.length - nombresMuestra.length} más',
+                          style: const TextStyle(
+                            fontSize: 11.5,
+                            fontStyle: FontStyle.italic,
+                            color: Colors.black54,
+                          ),
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+            ],
+            const SizedBox(height: 12),
+            const Text(
+              'Si finalizas ahora, los estudiantes sin registro quedarán consolidados como inasistencia.',
+              style: TextStyle(
+                fontSize: 12,
+                color: Colors.black54,
+                height: 1.35,
+              ),
+            ),
+          ],
+        ),
+        actionsPadding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+        actions: [
+          Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              OutlinedButton.icon(
+                onPressed: () {
+                  Navigator.pop(dialogContext, false);
+                  _abrirListaManual();
+                },
+                icon: const Icon(Icons.checklist_rtl, size: 18),
+                label: const Text(
+                  'Ir a Lista Manual',
+                  style: TextStyle(fontWeight: FontWeight.bold),
+                ),
+                style: OutlinedButton.styleFrom(
+                  foregroundColor: _colorPrimario,
+                  side: BorderSide(color: _colorPrimario),
+                  padding: const EdgeInsets.symmetric(vertical: 12),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                ),
+              ),
+              const SizedBox(height: 8),
+              ElevatedButton(
+                onPressed: () => Navigator.pop(dialogContext, true),
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: _colorPrimario,
+                  foregroundColor: Colors.white,
+                  elevation: 0,
+                  padding: const EdgeInsets.symmetric(vertical: 12),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                ),
+                child: const Text(
+                  'Finalizar de todos modos',
+                  style: TextStyle(fontWeight: FontWeight.bold),
+                ),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
+  Future<void> _ejecutarCierreClase(
+    List<QueryDocumentSnapshot> estudiantesPendientes,
+  ) async {
     _timer?.cancel();
     _timerRotacion?.cancel();
 
-    _sesionRef.update({
+    final WriteBatch batch = FirebaseFirestore.instance.batch();
+
+    for (final estDoc in estudiantesPendientes) {
+      final data = (estDoc.data() as Map<String, dynamic>?) ?? {};
+      final String documento = (data['documento'] ?? estDoc.id)
+          .toString()
+          .trim();
+      final String codigo = (data['codigo'] ?? documento).toString().trim();
+      final String nombre =
+          (data['nombreCompleto'] ?? data['nombre'] ?? 'Estudiante')
+              .toString()
+              .trim();
+
+      if (documento.isEmpty) continue;
+
+      final DocumentReference refAsist = _asistenciasRef.doc(documento);
+      batch.set(refAsist, {
+        'documento': documento,
+        'codigo': codigo,
+        'nombre': nombre,
+        'estado': 'ausente',
+        'metodo': 'cierre_consolidado',
+        'horaRegistro': FieldValue.serverTimestamp(),
+      }, SetOptions(merge: true));
+    }
+
+    batch.update(_sesionRef, {
       'estado': 'finalizada',
       'horaCierreReal': FieldValue.serverTimestamp(),
     });
 
+    await batch.commit();
+
+    if (!mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(
       const SnackBar(
         content: Text('Clase finalizada y consolidada con éxito.'),

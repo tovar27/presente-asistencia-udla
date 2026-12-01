@@ -727,7 +727,6 @@ class _EstadoHistorialEstudiante extends State<HistorialEstudiante> {
     required int justificadas,
     required int porcentajeAsistencia,
   }) {
-    final String codigo = (datosCurso['codigo'] ?? 'ASIG').toString().trim();
     final String nombreAsignatura =
         (datosCurso['nombreAsignatura'] ?? 'Asignatura').toString();
     final String salon = (datosCurso['salon'] ?? 'Salón por definir')
@@ -768,53 +767,28 @@ class _EstadoHistorialEstudiante extends State<HistorialEstudiante> {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Row(
+                      mainAxisSize: MainAxisSize.min,
                       children: [
-                        Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 8,
-                            vertical: 3,
-                          ),
-                          decoration: BoxDecoration(
-                            color: const Color(0xFFFDECEE),
-                            borderRadius: BorderRadius.circular(8),
-                          ),
-                          child: Text(
-                            'Código: $codigo',
-                            style: const TextStyle(
-                              fontSize: 10.5,
-                              fontWeight: FontWeight.bold,
-                              color: _colorEstudiante,
-                            ),
-                          ),
+                        const Icon(
+                          Icons.schedule,
+                          size: 12,
+                          color: Colors.black54,
                         ),
-                        const SizedBox(width: 8),
+                        const SizedBox(width: 4),
                         Flexible(
-                          child: Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              const Icon(
-                                Icons.schedule,
-                                size: 12,
-                                color: Colors.black54,
-                              ),
-                              const SizedBox(width: 3),
-                              Flexible(
-                                child: Text(
-                                  '$intensidadHoras hrs',
-                                  style: const TextStyle(
-                                    fontSize: 11,
-                                    color: Colors.black54,
-                                    fontWeight: FontWeight.w500,
-                                  ),
-                                  overflow: TextOverflow.ellipsis,
-                                ),
-                              ),
-                            ],
+                          child: Text(
+                            '$intensidadHoras hrs semestrales',
+                            style: const TextStyle(
+                              fontSize: 11,
+                              color: Colors.black54,
+                              fontWeight: FontWeight.w500,
+                            ),
+                            overflow: TextOverflow.ellipsis,
                           ),
                         ),
                       ],
                     ),
-                    const SizedBox(height: 8),
+                    const SizedBox(height: 6),
                     Text(
                       nombreAsignatura,
                       style: const TextStyle(

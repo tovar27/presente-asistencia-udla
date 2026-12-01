@@ -241,21 +241,28 @@ class _DetalleCursoEstudianteState extends State<DetalleCursoEstudiante> {
       if (esActiva) {
         hayClaseActiva = true;
         if (estadoAsistencia == 'presente' ||
+            estadoAsistencia == 'asistio' ||
             estadoAsistencia == 'tardanza' ||
-            estadoAsistencia == 'justificada') {
+            estadoAsistencia == 'tarde' ||
+            estadoAsistencia == 'retardo' ||
+            estadoAsistencia == 'justificada' ||
+            estadoAsistencia == 'excusa') {
           yaMarcoClaseActiva = true;
         }
       }
 
-      if (estadoAsistencia == 'presente') {
+      if (estadoAsistencia == 'presente' || estadoAsistencia == 'asistio') {
         asistidas++;
         horasAsistidas += duracionHoras;
         horasDictadas += duracionHoras;
-      } else if (estadoAsistencia == 'tardanza') {
+      } else if (estadoAsistencia == 'tardanza' ||
+          estadoAsistencia == 'tarde' ||
+          estadoAsistencia == 'retardo') {
         tardanzas++;
         horasAsistidas += duracionHoras;
         horasDictadas += duracionHoras;
-      } else if (estadoAsistencia == 'justificada') {
+      } else if (estadoAsistencia == 'justificada' ||
+          estadoAsistencia == 'excusa') {
         justificadas++;
         horasAsistidas += duracionHoras;
         horasDictadas += duracionHoras;
@@ -429,7 +436,6 @@ class _DetalleCursoEstudianteState extends State<DetalleCursoEstudiante> {
   }
 
   Widget _construirTarjetaInfoCurso(Map<String, dynamic> curso) {
-    final String codigo = (curso['codigo'] ?? '').toString().trim();
     final String grupo = (curso['grupo'] ?? 'Grupo A').toString().trim();
     final String nombreAsignatura =
         (curso['nombreAsignatura'] ?? 'Asignatura sin nombre').toString();
@@ -460,51 +466,24 @@ class _DetalleCursoEstudianteState extends State<DetalleCursoEstudiante> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Row(
-                      children: [
-                        if (codigo.isNotEmpty) ...[
-                          Container(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 8,
-                              vertical: 3,
-                            ),
-                            decoration: BoxDecoration(
-                              color: const Color(0xFFFDECEE),
-                              borderRadius: BorderRadius.circular(8),
-                            ),
-                            child: Text(
-                              codigo,
-                              style: const TextStyle(
-                                fontSize: 11,
-                                fontWeight: FontWeight.bold,
-                                color: _colorEstudiante,
-                              ),
-                            ),
-                          ),
-                          const SizedBox(width: 8),
-                        ],
-                        Flexible(
-                          child: Container(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 8,
-                              vertical: 3,
-                            ),
-                            decoration: BoxDecoration(
-                              color: const Color(0xFFF3F4F6),
-                              borderRadius: BorderRadius.circular(8),
-                            ),
-                            child: Text(
-                              grupo,
-                              style: const TextStyle(
-                                fontSize: 11,
-                                fontWeight: FontWeight.w600,
-                                color: Colors.black54,
-                              ),
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                          ),
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 8,
+                        vertical: 3,
+                      ),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFFF3F4F6),
+                        borderRadius: BorderRadius.circular(8),
+                      ),
+                      child: Text(
+                        grupo,
+                        style: const TextStyle(
+                          fontSize: 11,
+                          fontWeight: FontWeight.w600,
+                          color: Colors.black54,
                         ),
-                      ],
+                        overflow: TextOverflow.ellipsis,
+                      ),
                     ),
                     const SizedBox(height: 10),
                     Text(
