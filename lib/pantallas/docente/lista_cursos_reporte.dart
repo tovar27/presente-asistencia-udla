@@ -76,12 +76,10 @@ class _ListaCursosReporteState extends State<ListaCursosReporte> {
                   final nombre = (data['nombreAsignatura'] ?? '')
                       .toString()
                       .toLowerCase();
-                  final codigo = (data['codigo'] ?? '')
-                      .toString()
-                      .toLowerCase();
+                  final grupo = (data['grupo'] ?? '').toString().toLowerCase();
                   final busqueda = _textoBusqueda.toLowerCase();
 
-                  return nombre.contains(busqueda) || codigo.contains(busqueda);
+                  return nombre.contains(busqueda) || grupo.contains(busqueda);
                 }).toList();
 
                 return ListView(
@@ -289,7 +287,7 @@ class _ListaCursosReporteState extends State<ListaCursosReporte> {
           });
         },
         decoration: InputDecoration(
-          hintText: 'Buscar por materia o código...',
+          hintText: 'Buscar por materia o grupo...',
           hintStyle: const TextStyle(color: Colors.black38, fontSize: 14),
           prefixIcon: const Icon(Icons.search, color: Colors.black45),
           border: OutlineInputBorder(
@@ -418,7 +416,6 @@ class _TarjetaCursoReporteItemState extends State<_TarjetaCursoReporteItem> {
     final JsonMap data = widget.doc.data() ?? {};
     final cursoId = widget.doc.id;
     final titulo = (data['nombreAsignatura'] ?? 'Asignatura').toString();
-    final codigo = (data['codigo'] ?? 'SIS-000').toString();
     final grupo = (data['grupo'] ?? 'Grupo A').toString();
     final aula = (data['salon'] ?? 'Sin asignar').toString();
     final horario = (data['horario'] ?? 'Sin horario').toString();
@@ -445,39 +442,14 @@ class _TarjetaCursoReporteItemState extends State<_TarjetaCursoReporteItem> {
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
               Expanded(
-                child: Row(
-                  children: [
-                    Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 8,
-                        vertical: 4,
-                      ),
-                      decoration: BoxDecoration(
-                        color: widget.colorTarjetaClara,
-                        borderRadius: BorderRadius.circular(6),
-                      ),
-                      child: Text(
-                        codigo,
-                        style: const TextStyle(
-                          fontSize: 10,
-                          fontWeight: FontWeight.bold,
-                          color: Color(0xFF3B3B6D),
-                        ),
-                      ),
-                    ),
-                    const SizedBox(width: 8),
-                    Flexible(
-                      child: Text(
-                        '•  $grupo',
-                        style: const TextStyle(
-                          fontSize: 12,
-                          fontWeight: FontWeight.bold,
-                          color: Colors.black54,
-                        ),
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                    ),
-                  ],
+                child: Text(
+                  grupo,
+                  style: const TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.bold,
+                    color: Colors.black54,
+                  ),
+                  overflow: TextOverflow.ellipsis,
                 ),
               ),
               if (pendientes > 0) ...[
@@ -622,7 +594,7 @@ class _TarjetaCursoReporteItemState extends State<_TarjetaCursoReporteItem> {
                         builder: (context) => RevisarJustificacionesScreen(
                           cursoId: cursoId,
                           nombreAsignatura: titulo,
-                          codigo: codigo,
+                          codigo: (data['codigo'] ?? '').toString(),
                         ),
                       ),
                     );

@@ -15,6 +15,8 @@ class ActivarClase extends StatefulWidget {
   final String grupo;
   final String horario;
   final String salon;
+  final String? sesionIdPersonalizado;
+  final bool esExtraordinaria;
 
   const ActivarClase({
     super.key,
@@ -23,6 +25,8 @@ class ActivarClase extends StatefulWidget {
     required this.grupo,
     required this.horario,
     required this.salon,
+    this.sesionIdPersonalizado,
+    this.esExtraordinaria = false,
   });
 
   @override
@@ -36,6 +40,7 @@ class _ActivarClaseState extends State<ActivarClase> {
   Timer? _timer;
   int _segundosTranscurridos = 0;
   String _fechaHoy = "";
+  late String _sesionIdActual;
   Timer? _timerRotacion;
   int _segundosRotacion = 9;
   bool _registroPausado = false;
@@ -54,11 +59,17 @@ class _ActivarClaseState extends State<ActivarClase> {
     _fechaHoy =
         "${ahora.year}-${ahora.month.toString().padLeft(2, '0')}-${ahora.day.toString().padLeft(2, '0')}";
 
+    _sesionIdActual =
+        (widget.sesionIdPersonalizado != null &&
+            widget.sesionIdPersonalizado!.trim().isNotEmpty)
+        ? widget.sesionIdPersonalizado!.trim()
+        : _fechaHoy;
+
     _sesionRef = FirebaseFirestore.instance
         .collection('cursos')
         .doc(widget.cursoId)
         .collection('sesiones')
-        .doc(_fechaHoy);
+        .doc(_sesionIdActual);
     _asistenciasRef = _sesionRef.collection('asistencias');
 
     _cargarDatosCurso();
@@ -143,6 +154,10 @@ class _ActivarClaseState extends State<ActivarClase> {
       await _sesionRef.set({
         'codigoQR': codigoGenerado,
         'horaInicioRegistro': FieldValue.serverTimestamp(),
+        'fecha': _fechaHoy,
+        'tipo': (widget.esExtraordinaria || _sesionIdActual.contains('_extra'))
+            ? 'extraordinaria'
+            : 'regular',
         'tolerancia': 15,
         'estado': 'activa',
       });
@@ -341,9 +356,12 @@ class _ActivarClaseState extends State<ActivarClase> {
                     ),
                   ),
                   const SizedBox(width: 6),
-                  const Text(
-                    'CLASE EN CURSO',
-                    style: TextStyle(
+                  Text(
+                    (widget.esExtraordinaria ||
+                            _sesionIdActual.contains('_extra'))
+                        ? 'CLASE EXTRAORDINARIA'
+                        : 'CLASE EN CURSO',
+                    style: const TextStyle(
                       color: Colors.red,
                       fontWeight: FontWeight.bold,
                       fontSize: 10,
@@ -440,11 +458,15 @@ class _ActivarClaseState extends State<ActivarClase> {
   }
 
   Widget _construirTemporizador() {
-    String horaInicioTxt = widget.horario.split('-').isNotEmpty
-        ? widget.horario.split('-')[0].trim()
+    final String rangoHorario = widget.horario.split('(').first.trim();
+    final List<String> partesHorario = rangoHorario.split('-');
+    final String horaInicioTxt =
+        partesHorario.isNotEmpty && partesHorario[0].trim().isNotEmpty
+        ? partesHorario[0].trim()
         : '--:--';
-    String horaFinTxt = widget.horario.split('-').length > 1
-        ? widget.horario.split('-')[1].trim()
+    final String horaFinTxt =
+        partesHorario.length > 1 && partesHorario[1].trim().isNotEmpty
+        ? partesHorario[1].trim()
         : '--:--';
 
     return Container(
@@ -524,21 +546,24 @@ class _ActivarClaseState extends State<ActivarClase> {
           ),
           const SizedBox(height: 24),
           Row(
-            mainAxisAlignment: MainAxisAlignment.spaceEvenly,
             children: [
-              _construirInfoHora('Hora Inicio', horaInicioTxt),
+              Expanded(child: _construirInfoHora('Hora Inicio', horaInicioTxt)),
               Container(width: 1, height: 24, color: Colors.grey[300]),
-              _construirInfoHora('Cierre de Sesión', horaFinTxt),
+              Expanded(
+                child: _construirInfoHora('Cierre de Sesión', horaFinTxt),
+              ),
               Container(width: 1, height: 24, color: Colors.grey[300]),
-              StreamBuilder<DocumentSnapshot>(
-                stream: _sesionRef.snapshots(),
-                builder: (context, snapshot) {
-                  int tol = 15;
-                  if (snapshot.hasData && snapshot.data!.exists) {
-                    tol = (snapshot.data!.data() as Map)['tolerancia'] ?? 15;
-                  }
-                  return _construirInfoHora('Tolerancia', '$tol min');
-                },
+              Expanded(
+                child: StreamBuilder<DocumentSnapshot>(
+                  stream: _sesionRef.snapshots(),
+                  builder: (context, snapshot) {
+                    int tol = 15;
+                    if (snapshot.hasData && snapshot.data!.exists) {
+                      tol = (snapshot.data!.data() as Map)['tolerancia'] ?? 15;
+                    }
+                    return _construirInfoHora('Tolerancia', '$tol min');
+                  },
+                ),
               ),
             ],
           ),
@@ -548,22 +573,31 @@ class _ActivarClaseState extends State<ActivarClase> {
   }
 
   Widget _construirInfoHora(String titulo, String valor) {
-    return Column(
-      children: [
-        Text(
-          titulo,
-          style: const TextStyle(fontSize: 10, color: Colors.black54),
-        ),
-        const SizedBox(height: 4),
-        Text(
-          valor,
-          style: const TextStyle(
-            fontSize: 13,
-            fontWeight: FontWeight.bold,
-            color: Colors.black87,
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 4),
+      child: Column(
+        children: [
+          Text(
+            titulo,
+            style: const TextStyle(fontSize: 10, color: Colors.black54),
+            textAlign: TextAlign.center,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
           ),
-        ),
-      ],
+          const SizedBox(height: 4),
+          FittedBox(
+            fit: BoxFit.scaleDown,
+            child: Text(
+              valor,
+              style: const TextStyle(
+                fontSize: 13,
+                fontWeight: FontWeight.bold,
+                color: Colors.black87,
+              ),
+            ),
+          ),
+        ],
+      ),
     );
   }
 
@@ -846,20 +880,29 @@ class _ActivarClaseState extends State<ActivarClase> {
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              const Row(
-                children: [
-                  Icon(
-                    Icons.people_alt_outlined,
-                    size: 16,
-                    color: Colors.black87,
-                  ),
-                  SizedBox(width: 8),
-                  Text(
-                    'Monitoreo en Tiempo Real',
-                    style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14),
-                  ),
-                ],
+              const Expanded(
+                child: Row(
+                  children: [
+                    Icon(
+                      Icons.people_alt_outlined,
+                      size: 16,
+                      color: Colors.black87,
+                    ),
+                    SizedBox(width: 8),
+                    Flexible(
+                      child: Text(
+                        'Monitoreo en Tiempo Real',
+                        style: TextStyle(
+                          fontWeight: FontWeight.bold,
+                          fontSize: 14,
+                        ),
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                  ],
+                ),
               ),
+              const SizedBox(width: 8),
               Text(
                 '$_totalMatriculados Matriculados',
                 style: const TextStyle(fontSize: 10, color: Colors.black54),
@@ -1204,7 +1247,7 @@ class _ActivarClaseState extends State<ActivarClase> {
           cursoId: widget.cursoId,
           nombreAsignatura: widget.titulo,
           salon: widget.salon,
-          sesionId: _fechaHoy,
+          sesionId: _sesionIdActual,
         ),
       ),
     );

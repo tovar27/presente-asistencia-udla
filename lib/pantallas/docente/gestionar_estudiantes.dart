@@ -532,12 +532,6 @@ class _EstadoGestionarEstudiantes extends State<GestionarEstudiantes> {
           ),
         ],
       ),
-      actions: [
-        IconButton(
-          icon: const Icon(Icons.more_vert, color: Colors.black87),
-          onPressed: () {},
-        ),
-      ],
     );
   }
 

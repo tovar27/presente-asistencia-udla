@@ -25,7 +25,6 @@ class _PerfilDocenteScreenState extends State<PerfilDocenteScreen> {
   String _correoDocente = '';
   String _documentoIdentidad = 'Cargando...';
   String _departamento = 'Cargando...';
-  String _ubicacionFisica = 'Campus Porvenir • Florencia, Caquetá';
   String _telefono = 'Cargando...';
 
   int _cantidadCursos = 0;
@@ -52,7 +51,6 @@ class _PerfilDocenteScreenState extends State<PerfilDocenteScreen> {
 
         if (docSnapshot.exists && docSnapshot.data() != null) {
           final data = docSnapshot.data()!;
-          final String oficina = (data['oficina'] ?? '').toString().trim();
           final String tel = (data['telefono'] ?? '').toString().trim();
 
           setState(() {
@@ -68,9 +66,6 @@ class _PerfilDocenteScreenState extends State<PerfilDocenteScreen> {
             _departamento = (data['departamento'] ?? 'Ingeniería de Sistemas')
                 .toString()
                 .trim();
-            if (oficina.isNotEmpty) {
-              _ubicacionFisica = 'Sede Florencia • $oficina';
-            }
             _telefono = tel.isNotEmpty ? tel : 'No registrado';
             _alertasClase = data['alertasClase'] is bool
                 ? data['alertasClase'] as bool
@@ -265,18 +260,15 @@ class _PerfilDocenteScreenState extends State<PerfilDocenteScreen> {
       showDialog(
         context: context,
         barrierDismissible: false,
-        builder: (context) => Center(
-          child: CircularProgressIndicator(color: _colorPrimario),
-        ),
+        builder: (context) =>
+            Center(child: CircularProgressIndicator(color: _colorPrimario)),
       );
 
       await FirebaseAuth.instance.signOut();
 
       if (context.mounted) {
         Navigator.of(context).pushAndRemoveUntil(
-          MaterialPageRoute(
-            builder: (context) => const PantallaInicioSesion(),
-          ),
+          MaterialPageRoute(builder: (context) => const PantallaInicioSesion()),
           (route) => false,
         );
       }
@@ -304,8 +296,6 @@ class _PerfilDocenteScreenState extends State<PerfilDocenteScreen> {
                 _construirPreferencias(),
                 const SizedBox(height: 24),
                 _construirBotonCerrarSesion(context),
-                const SizedBox(height: 16),
-                _construirFooter(),
                 const SizedBox(height: 30),
               ],
             ),
@@ -629,12 +619,6 @@ class _PerfilDocenteScreenState extends State<PerfilDocenteScreen> {
             'Departamento Académico',
             _departamento,
           ),
-          const SizedBox(height: 16),
-          _itemDato(
-            Icons.business,
-            'Sede / Ubicación Física',
-            _ubicacionFisica,
-          ),
         ],
       ),
     );
@@ -676,7 +660,10 @@ class _PerfilDocenteScreenState extends State<PerfilDocenteScreen> {
               onTap: _mostrarDialogoEditarTelefono,
               borderRadius: BorderRadius.circular(12),
               child: Container(
-                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 10,
+                  vertical: 6,
+                ),
                 decoration: BoxDecoration(
                   color: const Color(0xFFEEF0FF),
                   borderRadius: BorderRadius.circular(12),
@@ -870,16 +857,6 @@ class _PerfilDocenteScreenState extends State<PerfilDocenteScreen> {
           ),
           elevation: 0,
         ),
-      ),
-    );
-  }
-
-  Widget _construirFooter() {
-    return const Center(
-      child: Text(
-        'Presente v1.0.0 • Universidad de la Amazonia • Florencia,\nCaquetá',
-        textAlign: TextAlign.center,
-        style: TextStyle(fontSize: 10, color: Colors.black45, height: 1.5),
       ),
     );
   }

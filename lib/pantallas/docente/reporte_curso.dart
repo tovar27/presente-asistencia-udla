@@ -56,13 +56,21 @@ class _ReporteCursoScreenState extends State<ReporteCursoScreen> {
 
   int _obtenerHorasPorSesionCurso(JsonMap? cursoData) {
     if (cursoData == null) return 2;
-    if (cursoData['horasPorSesion'] is num &&
-        (cursoData['horasPorSesion'] as num) > 0) {
-      return (cursoData['horasPorSesion'] as num).toInt();
+    final dynamic horasRaw = cursoData['horasPorSesion'];
+    if (horasRaw is num && horasRaw > 0) {
+      return horasRaw.toInt();
     }
-    final String horario = (cursoData['horario'] ?? '').toString();
-    if (horario.contains('(3h')) {
-      return 3;
+    if (horasRaw is String) {
+      final int? parsed = int.tryParse(horasRaw.trim());
+      if (parsed != null && parsed > 0) return parsed;
+    }
+    final String horario = (cursoData['horario'] ?? '')
+        .toString()
+        .toLowerCase();
+    final RegExpMatch? match = RegExp(r'\((\d+)\s*h').firstMatch(horario);
+    if (match != null) {
+      final int? horasHorario = int.tryParse(match.group(1) ?? '');
+      if (horasHorario != null && horasHorario > 0) return horasHorario;
     }
     return 2;
   }
@@ -154,27 +162,49 @@ class _ReporteCursoScreenState extends State<ReporteCursoScreen> {
       }
       final int horasPorSesionCurso = _obtenerHorasPorSesionCurso(cursoData);
 
-      // 2. Obtener estudiantes matriculados del curso actual
-      final estudiantesSnap = await cursoRef.collection('estudiantes').get();
+      // 2. Obtener estudiantes matriculados y sesiones del curso
+      final resultadosBase = await Future.wait([
+        cursoRef.collection('estudiantes').get(),
+        cursoRef.collection('sesiones').get(),
+      ]);
 
-      // 3. Obtener sesiones del curso
-      final sesionesSnap = await cursoRef.collection('sesiones').get();
+      final estudiantesSnap = resultadosBase[0];
+      final sesionesSnap = resultadosBase[1];
 
-      // 4. Pre-cargar asistencias de cada sesión finalizada
-      final List<_InfoSesionProcesada> sesionesEvaluables = [];
-
+      // 3. Filtrar únicamente sesiones ya finalizadas (excluye activas, pausadas o abiertas)
+      final List<QueryDocumentSnapshot<JsonMap>> docsSesionesValidas = [];
       for (final sesionDoc in sesionesSnap.docs) {
         final JsonMap sesionData = sesionDoc.data();
         final String estadoSesion = (sesionData['estado'] ?? '')
             .toString()
             .toLowerCase()
             .trim();
-        final bool esActiva =
+        final bool noFinalizada =
             estadoSesion == 'activa' ||
             estadoSesion == 'en_curso' ||
+            estadoSesion == 'pausado' ||
+            estadoSesion == 'abierta' ||
             sesionData['activa'] == true;
 
-        if (esActiva) continue;
+        if (!noFinalizada) {
+          docsSesionesValidas.add(sesionDoc);
+        }
+      }
+
+      // 4. Pre-cargar asistencias de cada sesión finalizada en paralelo
+      final List<QuerySnapshot<JsonMap>> snapshotsAsistencias =
+          await Future.wait(
+            docsSesionesValidas.map(
+              (doc) => doc.reference.collection('asistencias').get(),
+            ),
+          );
+
+      final List<_InfoSesionProcesada> sesionesEvaluables = [];
+
+      for (int i = 0; i < docsSesionesValidas.length; i++) {
+        final sesionDoc = docsSesionesValidas[i];
+        final JsonMap sesionData = sesionDoc.data();
+        final asistenciasSnap = snapshotsAsistencias[i];
 
         final int duracionHoras =
             (sesionData['duracionHoras'] is num &&
@@ -197,9 +227,6 @@ class _ReporteCursoScreenState extends State<ReporteCursoScreen> {
           });
         }
 
-        final asistenciasSnap = await sesionDoc.reference
-            .collection('asistencias')
-            .get();
         for (final asistDoc in asistenciasSnap.docs) {
           final JsonMap aData = asistDoc.data();
           final String estadoAsist = (aData['estado'] ?? '')
@@ -291,8 +318,11 @@ class _ReporteCursoScreenState extends State<ReporteCursoScreen> {
 
           final bool asistioOJustifico =
               estadoEnClase == 'presente' ||
+              estadoEnClase == 'retardo' ||
+              estadoEnClase == 'tarde' ||
               estadoEnClase == 'tardanza' ||
-              estadoEnClase == 'justificada';
+              estadoEnClase == 'justificada' ||
+              estadoEnClase == 'justificado';
 
           if (!asistioOJustifico) {
             fallasHoras += sesion.duracionHoras;
@@ -342,8 +372,6 @@ class _ReporteCursoScreenState extends State<ReporteCursoScreen> {
           'horas': '$horasAsistidas/$totalHorasCurso horas',
           'porcentaje': '(${porcentaje.toStringAsFixed(1)}%)',
           'colorEstado': colorEstado,
-          'urlFoto':
-              'https://ui-avatars.com/api/?name=${Uri.encodeComponent(nombre)}&background=E5E7EB&color=00382A',
         });
       }
 
@@ -744,7 +772,6 @@ class _ReporteCursoScreenState extends State<ReporteCursoScreen> {
                                 horas: est['horas'],
                                 porcentaje: est['porcentaje'],
                                 colorEstado: est['colorEstado'],
-                                urlFoto: est['urlFoto'],
                               ),
                             );
                           },
@@ -795,7 +822,6 @@ class _ReporteCursoScreenState extends State<ReporteCursoScreen> {
     required String horas,
     required String porcentaje,
     required Color colorEstado,
-    required String urlFoto,
   }) {
     Color colorFondoInferior;
     Color colorTextoInferior;
@@ -835,12 +861,6 @@ class _ReporteCursoScreenState extends State<ReporteCursoScreen> {
         children: [
           Row(
             children: [
-              CircleAvatar(
-                radius: 20,
-                backgroundColor: Colors.grey.shade200,
-                backgroundImage: NetworkImage(urlFoto),
-              ),
-              const SizedBox(width: 10),
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
@@ -853,6 +873,7 @@ class _ReporteCursoScreenState extends State<ReporteCursoScreen> {
                         color: Color(0xFF0C1D36),
                       ),
                     ),
+                    const SizedBox(height: 2),
                     Text(
                       'ID: $id',
                       style: const TextStyle(

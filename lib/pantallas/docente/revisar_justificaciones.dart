@@ -489,9 +489,6 @@ class _RevisarJustificacionesScreenState
                   ...justificacionesFiltradas.map(
                     (just) => _construirTarjetaJustificacion(just),
                   ),
-                const SizedBox(height: 16),
-                _construirBannerReglamento(),
-                const SizedBox(height: 40),
               ],
             ),
     );
@@ -570,21 +567,6 @@ class _RevisarJustificacionesScreenState
                     ),
                   ),
                 ],
-              ),
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                decoration: BoxDecoration(
-                  color: _colorTarjetaClara,
-                  borderRadius: BorderRadius.circular(8),
-                ),
-                child: const Text(
-                  'Período Activo',
-                  style: TextStyle(
-                    fontSize: 10,
-                    fontWeight: FontWeight.bold,
-                    color: Color(0xFF3B3B6D),
-                  ),
-                ),
               ),
             ],
           ),
@@ -1104,47 +1086,6 @@ class _RevisarJustificacionesScreenState
               ),
             ),
           ],
-        ],
-      ),
-    );
-  }
-
-  Widget _construirBannerReglamento() {
-    return Container(
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: const Color(0xFFE8F5EE),
-        borderRadius: BorderRadius.circular(16),
-      ),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          const Icon(Icons.gavel_rounded, color: Color(0xFF00382A), size: 24),
-          const SizedBox(width: 12),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                const Text(
-                  'Reglamento Estudiantil • Acuerdo 025',
-                  style: TextStyle(
-                    fontSize: 12,
-                    fontWeight: FontWeight.bold,
-                    color: Color(0xFF00382A),
-                  ),
-                ),
-                const SizedBox(height: 4),
-                Text(
-                  'Las justificaciones deben ser presentadas dentro de los 5 días hábiles posteriores a la inasistencia. Si un estudiante acumula el 20% de fallas, reprueba por inasistencia.',
-                  style: TextStyle(
-                    fontSize: 11,
-                    color: Colors.green.shade900,
-                    height: 1.4,
-                  ),
-                ),
-              ],
-            ),
-          ),
         ],
       ),
     );

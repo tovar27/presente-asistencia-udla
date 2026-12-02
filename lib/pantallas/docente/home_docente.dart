@@ -13,7 +13,7 @@ class HomeDocente extends StatefulWidget {
 }
 
 class _EstadoHomeDocente extends State<HomeDocente> {
-  int _diaSeleccionado = 0; // 0 = Lunes, 1 = Martes, etc.
+  int _diaSeleccionado = 0; // 0 = Lunes ... 6 = Domingo
   final Color _colorTema = const Color(0xFF00382A);
 
   late DateTime _fechaLunesActual;
@@ -58,15 +58,14 @@ class _EstadoHomeDocente extends State<HomeDocente> {
 
   void _calcularSemanaActual() {
     final DateTime hoy = DateTime.now();
-    int diaSemana = hoy.weekday;
-    if (diaSemana == 7) diaSemana = 1;
+    final int diaSemana = hoy.weekday; // 1 = Lunes ... 7 = Domingo
 
     _fechaLunesActual = DateTime(
       hoy.year,
       hoy.month,
       hoy.day,
     ).subtract(Duration(days: diaSemana - 1));
-    _diaSeleccionado = hoy.weekday == 7 ? 0 : hoy.weekday - 1;
+    _diaSeleccionado = diaSemana - 1;
   }
 
   bool _esMismaFecha(DateTime a, DateTime b) {
@@ -79,6 +78,7 @@ class _EstadoHomeDocente extends State<HomeDocente> {
     DateTime fechaObjetivo,
   ) {
     final List<dynamic> posiblesFechas = [
+      dataSesion['horaInicioRegistro'],
       dataSesion['fecha'],
       dataSesion['fechaInicio'],
       dataSesion['creadoEn'],
@@ -192,6 +192,196 @@ class _EstadoHomeDocente extends State<HomeDocente> {
     return 0;
   }
 
+  void _abrirGestionClase({
+    required String cursoId,
+    required Map<String, dynamic> datosCurso,
+    String? sesionIdPersonalizado,
+    bool esExtraordinaria = false,
+  }) {
+    Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (context) => ActivarClase(
+          cursoId: cursoId,
+          titulo: datosCurso['nombreAsignatura']?.toString() ?? 'Sin nombre',
+          grupo: datosCurso['grupo']?.toString() ?? 'Grupo A',
+          horario: datosCurso['horario']?.toString() ?? 'Sin horario',
+          salon: datosCurso['salon']?.toString() ?? 'Sin salón',
+          sesionIdPersonalizado: sesionIdPersonalizado,
+          esExtraordinaria: esExtraordinaria,
+        ),
+      ),
+    );
+  }
+
+  void _mostrarSelectorClaseExtraordinaria(
+    List<QueryDocumentSnapshot> todosLosCursos,
+  ) {
+    if (todosLosCursos.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('No tienes asignaturas registradas todavía.'),
+          backgroundColor: Color(0xFFB02A37),
+        ),
+      );
+      return;
+    }
+
+    showModalBottomSheet(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.white,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+      ),
+      builder: (sheetContext) {
+        return SafeArea(
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(20, 14, 20, 20),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Center(
+                  child: Container(
+                    width: 40,
+                    height: 4,
+                    decoration: BoxDecoration(
+                      color: Colors.grey.shade300,
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 16),
+                Row(
+                  children: [
+                    Container(
+                      padding: const EdgeInsets.all(8),
+                      decoration: const BoxDecoration(
+                        color: Color(0xFFE8F5EE),
+                        shape: BoxShape.circle,
+                      ),
+                      child: Icon(
+                        Icons.add_alarm_rounded,
+                        color: _colorTema,
+                        size: 20,
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                    const Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            'Agregar Clase Extraordinaria',
+                            style: TextStyle(
+                              fontSize: 16,
+                              fontWeight: FontWeight.bold,
+                              color: Colors.black87,
+                            ),
+                          ),
+                          Text(
+                            'Selecciona la asignatura para abrir asistencia fuera de horario',
+                            style: TextStyle(
+                              fontSize: 11.5,
+                              color: Colors.black54,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 16),
+                ConstrainedBox(
+                  constraints: BoxConstraints(
+                    maxHeight: MediaQuery.of(context).size.height * 0.5,
+                  ),
+                  child: ListView.separated(
+                    shrinkWrap: true,
+                    itemCount: todosLosCursos.length,
+                    separatorBuilder: (_, __) => const SizedBox(height: 8),
+                    itemBuilder: (context, index) {
+                      final doc = todosLosCursos[index];
+                      final datos = doc.data() as Map<String, dynamic>? ?? {};
+                      final String nombre =
+                          datos['nombreAsignatura']?.toString() ?? 'Sin nombre';
+                      final String grupo =
+                          datos['grupo']?.toString() ?? 'Grupo A';
+                      final String salon =
+                          datos['salon']?.toString() ?? 'Sin salón';
+                      final String horario =
+                          datos['horario']?.toString() ?? 'Sin horario';
+
+                      return InkWell(
+                        borderRadius: BorderRadius.circular(14),
+                        onTap: () {
+                          Navigator.pop(sheetContext);
+                          final DateTime ahora = DateTime.now();
+                          final String fechaStr =
+                              '${ahora.year}-${ahora.month.toString().padLeft(2, '0')}-${ahora.day.toString().padLeft(2, '0')}';
+                          final String horaStr =
+                              '${ahora.hour.toString().padLeft(2, '0')}${ahora.minute.toString().padLeft(2, '0')}';
+
+                          _abrirGestionClase(
+                            cursoId: doc.id,
+                            datosCurso: datos,
+                            sesionIdPersonalizado: '${fechaStr}_extra_$horaStr',
+                            esExtraordinaria: true,
+                          );
+                        },
+                        child: Container(
+                          padding: const EdgeInsets.all(14),
+                          decoration: BoxDecoration(
+                            color: const Color(0xFFF8F9FE),
+                            borderRadius: BorderRadius.circular(14),
+                            border: Border.all(color: const Color(0xFFE2E8F0)),
+                          ),
+                          child: Row(
+                            children: [
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text(
+                                      nombre,
+                                      style: const TextStyle(
+                                        fontSize: 14,
+                                        fontWeight: FontWeight.bold,
+                                        color: Colors.black87,
+                                      ),
+                                    ),
+                                    const SizedBox(height: 3),
+                                    Text(
+                                      '$grupo • $salon • $horario',
+                                      style: const TextStyle(
+                                        fontSize: 11.5,
+                                        color: Colors.black54,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                              Icon(
+                                Icons.play_circle_fill_rounded,
+                                color: _colorTema,
+                                size: 26,
+                              ),
+                            ],
+                          ),
+                        ),
+                      );
+                    },
+                  ),
+                ),
+              ],
+            ),
+          ),
+        );
+      },
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
@@ -199,7 +389,7 @@ class _EstadoHomeDocente extends State<HomeDocente> {
       appBar: _construirAppBar(),
       body: SafeArea(
         child: SingleChildScrollView(
-          padding: const EdgeInsets.only(left: 20.0, right: 20.0, bottom: 80.0),
+          padding: const EdgeInsets.only(left: 20.0, right: 20.0, bottom: 96.0),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
@@ -247,8 +437,8 @@ class _EstadoHomeDocente extends State<HomeDocente> {
           ),
         ],
       ),
-      actions: [
-        const Padding(
+      actions: const [
+        Padding(
           padding: EdgeInsets.only(right: 16.0),
           child: CircleAvatar(
             radius: 16,
@@ -367,8 +557,7 @@ class _EstadoHomeDocente extends State<HomeDocente> {
         ),
         const SizedBox(height: 12),
         Row(
-          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-          children: List.generate(6, (index) {
+          children: List.generate(7, (index) {
             final DateTime fechaDia = _fechaLunesActual.add(
               Duration(days: index),
             );
@@ -393,66 +582,71 @@ class _EstadoHomeDocente extends State<HomeDocente> {
   }) {
     final bool estaSeleccionado = _diaSeleccionado == indice;
 
-    return GestureDetector(
-      onTap: () => setState(() => _diaSeleccionado = indice),
-      child: AnimatedContainer(
-        duration: const Duration(milliseconds: 200),
-        width: 48,
-        padding: const EdgeInsets.symmetric(vertical: 12),
-        decoration: BoxDecoration(
-          color: estaSeleccionado ? _colorTema : const Color(0xFFF4F6F9),
-          borderRadius: BorderRadius.circular(16),
-          boxShadow: estaSeleccionado
-              ? [
-                  BoxShadow(
-                    color: _colorTema.withValues(alpha: 0.3),
-                    blurRadius: 8,
-                    offset: const Offset(0, 4),
-                  ),
-                ]
-              : null,
-        ),
-        child: Column(
-          children: [
-            Text(
-              diaSemana,
-              style: TextStyle(
-                fontSize: 10,
-                fontWeight: FontWeight.bold,
-                color: estaSeleccionado ? Colors.white70 : Colors.black54,
-              ),
-            ),
-            const SizedBox(height: 4),
-            Text(
-              numeroDia,
-              style: TextStyle(
-                fontSize: 18,
-                fontWeight: FontWeight.bold,
-                color: estaSeleccionado ? Colors.white : Colors.black87,
-              ),
-            ),
-            const SizedBox(height: 4),
-            if (esHoy && estaSeleccionado)
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
-                decoration: BoxDecoration(
-                  color: Colors.white24,
-                  borderRadius: BorderRadius.circular(4),
+    return Expanded(
+      child: GestureDetector(
+        onTap: () => setState(() => _diaSeleccionado = indice),
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 200),
+          margin: const EdgeInsets.symmetric(horizontal: 2.5),
+          padding: const EdgeInsets.symmetric(vertical: 12),
+          decoration: BoxDecoration(
+            color: estaSeleccionado ? _colorTema : const Color(0xFFF4F6F9),
+            borderRadius: BorderRadius.circular(14),
+            boxShadow: estaSeleccionado
+                ? [
+                    BoxShadow(
+                      color: _colorTema.withValues(alpha: 0.3),
+                      blurRadius: 8,
+                      offset: const Offset(0, 4),
+                    ),
+                  ]
+                : null,
+          ),
+          child: Column(
+            children: [
+              Text(
+                diaSemana,
+                style: TextStyle(
+                  fontSize: 10,
+                  fontWeight: FontWeight.bold,
+                  color: estaSeleccionado ? Colors.white70 : Colors.black54,
                 ),
-                child: const Text(
-                  'Hoy',
-                  style: TextStyle(
-                    fontSize: 8,
-                    fontWeight: FontWeight.bold,
-                    color: Colors.white,
-                  ),
+              ),
+              const SizedBox(height: 4),
+              Text(
+                numeroDia,
+                style: TextStyle(
+                  fontSize: 16,
+                  fontWeight: FontWeight.bold,
+                  color: estaSeleccionado ? Colors.white : Colors.black87,
                 ),
-              )
-            else if (!estaSeleccionado)
-              const Icon(Icons.circle, size: 4, color: Colors.black26)
-            else
-              const SizedBox(height: 14),
-          ],
+              ),
+              const SizedBox(height: 4),
+              if (esHoy && estaSeleccionado)
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 4,
+                    vertical: 2,
+                  ),
+                  decoration: BoxDecoration(
+                    color: Colors.white24,
+                    borderRadius: BorderRadius.circular(4),
+                  ),
+                  child: const Text(
+                    'Hoy',
+                    style: TextStyle(
+                      fontSize: 8,
+                      fontWeight: FontWeight.bold,
+                      color: Colors.white,
+                    ),
+                  ),
+                )
+              else if (!estaSeleccionado)
+                const Icon(Icons.circle, size: 4, color: Colors.black26)
+              else
+                const SizedBox(height: 14),
+            ],
+          ),
         ),
       ),
     );
@@ -468,7 +662,8 @@ class _EstadoHomeDocente extends State<HomeDocente> {
           .where('docenteUid', isEqualTo: usuario.uid)
           .snapshots(),
       builder: (context, snapshot) {
-        if (snapshot.connectionState == ConnectionState.waiting) {
+        if (snapshot.connectionState == ConnectionState.waiting &&
+            !snapshot.hasData) {
           return const Center(
             child: Padding(
               padding: EdgeInsets.all(40),
@@ -478,15 +673,15 @@ class _EstadoHomeDocente extends State<HomeDocente> {
         }
 
         final String diaFiltro = _nombresDiasBD[_diaSeleccionado];
-        List<QueryDocumentSnapshot> cursosDelDia = [];
-
-        if (snapshot.hasData) {
-          cursosDelDia = snapshot.data!.docs.where((doc) {
-            final datos = doc.data() as Map<String, dynamic>? ?? {};
-            final List<dynamic> dias = datos['diasSemana'] ?? [];
-            return dias.contains(diaFiltro);
-          }).toList();
-        }
+        final List<QueryDocumentSnapshot> todosLosCursos =
+            snapshot.data?.docs ?? [];
+        final List<QueryDocumentSnapshot> cursosDelDia = todosLosCursos.where((
+          doc,
+        ) {
+          final datos = doc.data() as Map<String, dynamic>? ?? {};
+          final List<dynamic> dias = datos['diasSemana'] ?? [];
+          return dias.contains(diaFiltro);
+        }).toList();
 
         int totalEstudiantesHoy = 0;
         double totalHorasHoy = 0.0;
@@ -501,6 +696,11 @@ class _EstadoHomeDocente extends State<HomeDocente> {
             ? '${totalHorasHoy.toInt()}h'
             : '${totalHorasHoy.toStringAsFixed(1)}h';
 
+        final DateTime fechaSeleccionada = _fechaLunesActual.add(
+          Duration(days: _diaSeleccionado),
+        );
+        final bool esHoyReal = _esMismaFecha(fechaSeleccionada, DateTime.now());
+
         return Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
@@ -512,9 +712,37 @@ class _EstadoHomeDocente extends State<HomeDocente> {
             _construirEncabezadoCursos(cursosDelDia.length),
             const SizedBox(height: 16),
             _construirListaCursosDinamica(cursosDelDia),
+            if (esHoyReal) ...[
+              const SizedBox(height: 8),
+              _construirBotonClaseExtraordinaria(todosLosCursos),
+            ],
           ],
         );
       },
+    );
+  }
+
+  Widget _construirBotonClaseExtraordinaria(
+    List<QueryDocumentSnapshot> todosLosCursos,
+  ) {
+    return SizedBox(
+      width: double.infinity,
+      child: OutlinedButton.icon(
+        onPressed: () => _mostrarSelectorClaseExtraordinaria(todosLosCursos),
+        icon: Icon(Icons.add_alarm_rounded, size: 18, color: _colorTema),
+        label: Text(
+          'Agregar Clase Extraordinaria',
+          style: TextStyle(fontWeight: FontWeight.bold, color: _colorTema),
+        ),
+        style: OutlinedButton.styleFrom(
+          backgroundColor: const Color(0xFFE8F5EE),
+          side: BorderSide(color: _colorTema.withValues(alpha: 0.35)),
+          padding: const EdgeInsets.symmetric(vertical: 14),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(14),
+          ),
+        ),
+      ),
     );
   }
 
@@ -680,7 +908,7 @@ class _EstadoHomeDocente extends State<HomeDocente> {
   Widget _construirListaCursosDinamica(List<QueryDocumentSnapshot> cursos) {
     if (cursos.isEmpty) {
       return Container(
-        padding: const EdgeInsets.all(32),
+        padding: const EdgeInsets.all(24),
         alignment: Alignment.center,
         child: const Text(
           'No tienes clases programadas para este día en la base de datos.',
@@ -716,6 +944,7 @@ class _EstadoHomeDocente extends State<HomeDocente> {
           builder: (context, snapshot) {
             bool estaFinalizadaHoy = false;
             String? sesionActivaId;
+            bool sesionPausada = false;
 
             if (snapshot.hasData && snapshot.data!.docs.isNotEmpty) {
               for (final sesionDoc in snapshot.data!.docs) {
@@ -735,8 +964,11 @@ class _EstadoHomeDocente extends State<HomeDocente> {
                     .trim()
                     .toLowerCase();
 
-                if (estado == 'activa') {
+                if (estado == 'activa' ||
+                    estado == 'abierta' ||
+                    estado == 'pausado') {
                   sesionActivaId = sesionDoc.id;
+                  sesionPausada = estado == 'pausado';
                 } else if (estado == 'finalizada') {
                   estaFinalizadaHoy = true;
                 }
@@ -748,7 +980,9 @@ class _EstadoHomeDocente extends State<HomeDocente> {
                 padding: const EdgeInsets.only(bottom: 16.0),
                 child: _construirTarjetaActiva(
                   cursoId: doc.id,
+                  datosCurso: datos,
                   sesionId: sesionActivaId,
+                  sesionPausada: sesionPausada,
                   grupo: datos['grupo']?.toString() ?? 'Grupo A',
                   titulo: datos['nombreAsignatura']?.toString() ?? 'Sin nombre',
                   aula: datos['salon']?.toString() ?? 'Sin salón',
@@ -757,11 +991,14 @@ class _EstadoHomeDocente extends State<HomeDocente> {
                   totalEstudiantes: totalEstudiantesInt,
                 ),
               );
-            } else if (estaFinalizadaHoy) {
+            }
+
+            if (estaFinalizadaHoy) {
               return Padding(
                 padding: const EdgeInsets.only(bottom: 16.0),
                 child: _construirTarjetaNormal(
                   cursoId: doc.id,
+                  datosCurso: datos,
                   grupo: datos['grupo']?.toString() ?? 'Grupo A',
                   titulo: datos['nombreAsignatura']?.toString() ?? 'Sin nombre',
                   iconoEstado: Icons.check_circle_outline,
@@ -773,14 +1010,19 @@ class _EstadoHomeDocente extends State<HomeDocente> {
                   horario: horarioText,
                   tiempoFaltante: 'Clase completada',
                   estudiantes: totalEstudiantesInt.toString(),
+                  mostrarBotonActivar: false,
                 ),
               );
-            } else if (claseActivaPorTiempo) {
+            }
+
+            if (claseActivaPorTiempo) {
               return Padding(
                 padding: const EdgeInsets.only(bottom: 16.0),
                 child: _construirTarjetaActiva(
                   cursoId: doc.id,
+                  datosCurso: datos,
                   sesionId: null,
+                  sesionPausada: false,
                   grupo: datos['grupo']?.toString() ?? 'Grupo A',
                   titulo: datos['nombreAsignatura']?.toString() ?? 'Sin nombre',
                   aula: datos['salon']?.toString() ?? 'Sin salón',
@@ -789,25 +1031,27 @@ class _EstadoHomeDocente extends State<HomeDocente> {
                   totalEstudiantes: totalEstudiantesInt,
                 ),
               );
-            } else {
-              return Padding(
-                padding: const EdgeInsets.only(bottom: 16.0),
-                child: _construirTarjetaNormal(
-                  cursoId: doc.id,
-                  grupo: datos['grupo']?.toString() ?? 'Grupo A',
-                  titulo: datos['nombreAsignatura']?.toString() ?? 'Sin nombre',
-                  iconoEstado: Icons.access_time,
-                  textoEstado: 'Programada',
-                  colorFondoEstado: const Color(0xFFEFF0FB),
-                  colorTextoEstado: const Color(0xFF5C5C96),
-                  aula: datos['salon']?.toString() ?? 'Sin salón',
-                  bloque: datos['bloque']?.toString() ?? '',
-                  horario: horarioText,
-                  tiempoFaltante: 'Pendiente',
-                  estudiantes: totalEstudiantesInt.toString(),
-                ),
-              );
             }
+
+            return Padding(
+              padding: const EdgeInsets.only(bottom: 16.0),
+              child: _construirTarjetaNormal(
+                cursoId: doc.id,
+                datosCurso: datos,
+                grupo: datos['grupo']?.toString() ?? 'Grupo A',
+                titulo: datos['nombreAsignatura']?.toString() ?? 'Sin nombre',
+                iconoEstado: Icons.access_time,
+                textoEstado: 'Programada',
+                colorFondoEstado: const Color(0xFFEFF0FB),
+                colorTextoEstado: const Color(0xFF5C5C96),
+                aula: datos['salon']?.toString() ?? 'Sin salón',
+                bloque: datos['bloque']?.toString() ?? '',
+                horario: horarioText,
+                tiempoFaltante: esHoyReal ? 'Disponible hoy' : 'Pendiente',
+                estudiantes: totalEstudiantesInt.toString(),
+                mostrarBotonActivar: esHoyReal,
+              ),
+            );
           },
         );
       }).toList(),
@@ -921,7 +1165,9 @@ class _EstadoHomeDocente extends State<HomeDocente> {
 
   Widget _construirTarjetaActiva({
     required String cursoId,
+    required Map<String, dynamic> datosCurso,
     required String? sesionId,
+    required bool sesionPausada,
     required String grupo,
     required String titulo,
     required String aula,
@@ -929,6 +1175,8 @@ class _EstadoHomeDocente extends State<HomeDocente> {
     required String horario,
     required int totalEstudiantes,
   }) {
+    final bool esExtra = sesionId != null && sesionId.contains('_extra');
+
     return Container(
       decoration: BoxDecoration(
         color: Colors.white,
@@ -957,7 +1205,7 @@ class _EstadoHomeDocente extends State<HomeDocente> {
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
                   Text(
-                    grupo,
+                    esExtra ? '$grupo • EXTRAORDINARIA' : grupo,
                     style: const TextStyle(
                       fontSize: 11,
                       fontWeight: FontWeight.bold,
@@ -971,15 +1219,19 @@ class _EstadoHomeDocente extends State<HomeDocente> {
                       vertical: 4,
                     ),
                     decoration: BoxDecoration(
-                      color: const Color(0xFFFFEAEA),
+                      color: sesionPausada
+                          ? const Color(0xFFFEF3C7)
+                          : const Color(0xFFFFEAEA),
                       borderRadius: BorderRadius.circular(8),
                     ),
-                    child: const Text(
-                      'En Clase',
+                    child: Text(
+                      sesionPausada ? 'Pausada' : 'En Clase',
                       style: TextStyle(
                         fontSize: 11,
                         fontWeight: FontWeight.bold,
-                        color: Color(0xFFB02A37),
+                        color: sesionPausada
+                            ? const Color(0xFFB45309)
+                            : const Color(0xFFB02A37),
                       ),
                     ),
                   ),
@@ -1017,20 +1269,12 @@ class _EstadoHomeDocente extends State<HomeDocente> {
               SizedBox(
                 width: double.infinity,
                 child: ElevatedButton.icon(
-                  onPressed: () {
-                    Navigator.push(
-                      context,
-                      MaterialPageRoute(
-                        builder: (context) => ActivarClase(
-                          cursoId: cursoId,
-                          titulo: titulo,
-                          grupo: grupo,
-                          horario: horario,
-                          salon: aula,
-                        ),
-                      ),
-                    );
-                  },
+                  onPressed: () => _abrirGestionClase(
+                    cursoId: cursoId,
+                    datosCurso: datosCurso,
+                    sesionIdPersonalizado: sesionId,
+                    esExtraordinaria: esExtra,
+                  ),
                   icon: const Icon(Icons.check_box_outlined, size: 18),
                   label: const Text(
                     'Gestionar Asistencia en Vivo',
@@ -1170,6 +1414,7 @@ class _EstadoHomeDocente extends State<HomeDocente> {
 
   Widget _construirTarjetaNormal({
     required String cursoId,
+    required Map<String, dynamic> datosCurso,
     required String grupo,
     required String titulo,
     required IconData iconoEstado,
@@ -1181,6 +1426,7 @@ class _EstadoHomeDocente extends State<HomeDocente> {
     required String horario,
     required String tiempoFaltante,
     required String estudiantes,
+    required bool mostrarBotonActivar,
   }) {
     return Container(
       padding: const EdgeInsets.all(16),
@@ -1307,6 +1553,32 @@ class _EstadoHomeDocente extends State<HomeDocente> {
               ),
             ],
           ),
+          if (mostrarBotonActivar) ...[
+            const SizedBox(height: 14),
+            SizedBox(
+              width: double.infinity,
+              child: ElevatedButton.icon(
+                onPressed: () => _abrirGestionClase(
+                  cursoId: cursoId,
+                  datosCurso: datosCurso,
+                ),
+                icon: const Icon(Icons.play_arrow_rounded, size: 18),
+                label: const Text(
+                  'Activar Clase',
+                  style: TextStyle(fontWeight: FontWeight.bold),
+                ),
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: _colorTema,
+                  foregroundColor: Colors.white,
+                  elevation: 0,
+                  padding: const EdgeInsets.symmetric(vertical: 11),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                ),
+              ),
+            ),
+          ],
         ],
       ),
     );
