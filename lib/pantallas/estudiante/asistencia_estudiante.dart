@@ -262,14 +262,13 @@ class _EstadoAsistenciaEstudiante extends State<AsistenciaEstudiante> {
                   ),
                 ),
                 Text(
-                  'Universidad de la Amazonia',
+                  'Registro de asistencia',
                   style: TextStyle(
                     color: Colors.black54,
                     fontWeight: FontWeight.w600,
-                    fontSize: 11,
+                    fontSize: 12,
                     height: 1.1,
                   ),
-                  overflow: TextOverflow.ellipsis,
                 ),
               ],
             ),

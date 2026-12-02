@@ -1,9 +1,9 @@
 import 'package:flutter/material.dart';
 
 import '../../servicios/servicio_notificaciones.dart';
-import 'home_estudiante.dart';
 import 'asistencia_estudiante.dart';
 import 'historial_estudiante.dart';
+import 'home_estudiante.dart';
 import 'perfil_estudiante.dart';
 
 class NavegacionEstudiante extends StatefulWidget {
@@ -19,7 +19,6 @@ class _EstadoNavegacionEstudiante extends State<NavegacionEstudiante> {
 
   final List<Widget> _pantallas = const [
     HomeEstudiante(),
-    AsistenciaEstudiante(),
     HistorialEstudiante(),
     PerfilEstudiante(),
   ];
@@ -29,9 +28,16 @@ class _EstadoNavegacionEstudiante extends State<NavegacionEstudiante> {
     super.initState();
     ServicioNotificaciones.instancia.inicializar(
       alAbrirNotificacion: (_) {
-        if (mounted) {
-          setState(() => _indiceActual = 1);
-        }
+        if (!mounted) return;
+        setState(() => _indiceActual = 0);
+        Navigator.of(context).push(
+          MaterialPageRoute(
+            builder: (_) => const AsistenciaEstudiante(
+              enfocarTokenAlAbrir: true,
+              cerrarAlRegistrar: true,
+            ),
+          ),
+        );
       },
     );
     ServicioNotificaciones.instancia.iniciarEscuchaEstudiante();
@@ -67,11 +73,6 @@ class _EstadoNavegacionEstudiante extends State<NavegacionEstudiante> {
             icon: Icon(Icons.book_outlined),
             activeIcon: Icon(Icons.book),
             label: 'Cursos',
-          ),
-          BottomNavigationBarItem(
-            icon: Icon(Icons.qr_code_scanner_outlined),
-            activeIcon: Icon(Icons.qr_code_scanner),
-            label: 'Asistencia',
           ),
           BottomNavigationBarItem(
             icon: Icon(Icons.history_outlined),

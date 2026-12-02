@@ -318,14 +318,6 @@ class _PerfilDocenteScreenState extends State<PerfilDocenteScreen> {
               fontSize: 18,
             ),
           ),
-          Text(
-            'UNIVERSIDAD DE LA AMAZONIA • FLORENCIA',
-            style: TextStyle(
-              color: Colors.black54,
-              fontSize: 10,
-              letterSpacing: 0.5,
-            ),
-          ),
         ],
       ),
       actions: const [

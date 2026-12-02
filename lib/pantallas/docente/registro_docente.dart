@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:firebase_auth/firebase_auth.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 
 import 'registro_docente_paso2.dart';
@@ -13,9 +14,8 @@ class RegistroDocente extends StatefulWidget {
 class _EstadoRegistroDocente extends State<RegistroDocente> {
   static const Color _colorDocente = Color(0xFF00382A);
   static const Color _colorFondoCampo = Color(0xFFF4F6F9);
-  static const Color _colorError = Color(0xFFB3261E); // Rojo para errores
+  static const Color _colorError = Color(0xFFB3261E);
 
-  // Controladores de texto (sin código de empleado)
   final TextEditingController _controladorNombre = TextEditingController();
   final TextEditingController _controladorCorreo = TextEditingController();
   final TextEditingController _controladorDocumento = TextEditingController();
@@ -24,7 +24,6 @@ class _EstadoRegistroDocente extends State<RegistroDocente> {
   final TextEditingController _controladorConfirmarClave =
       TextEditingController();
 
-  // Nodos de enfoque (Para hacer scroll automático al error)
   final FocusNode _focoNombre = FocusNode();
   final FocusNode _focoCorreo = FocusNode();
   final FocusNode _focoDepartamento = FocusNode();
@@ -33,7 +32,6 @@ class _EstadoRegistroDocente extends State<RegistroDocente> {
   final FocusNode _focoClave = FocusNode();
   final FocusNode _focoConfirmarClave = FocusNode();
 
-  // Mensajes de error individuales
   String? _errorNombre;
   String? _errorCorreo;
   String? _errorDepartamento;
@@ -48,6 +46,7 @@ class _EstadoRegistroDocente extends State<RegistroDocente> {
   bool _ocultarClave = true;
   bool _ocultarConfirmarClave = true;
   bool _terminosAceptados = false;
+  bool _cargando = false;
 
   final List<String> _departamentos = [
     'Ciencias Básicas e Ingeniería',
@@ -90,8 +89,13 @@ class _EstadoRegistroDocente extends State<RegistroDocente> {
     super.dispose();
   }
 
-  // --- LÓGICA DE VALIDACIÓN CON SCROLL ---
-  void _continuarPasoOTP() {
+  Future<void> _registrarDocente() async {
+    final String documentoLimpio = _controladorDocumento.text.trim();
+    final String telefonoLimpio = _controladorTelefono.text.trim().replaceAll(
+      RegExp(r'\s+'),
+      '',
+    );
+
     setState(() {
       _errorNombre = _controladorNombre.text.trim().isEmpty
           ? 'Requerido'
@@ -102,14 +106,18 @@ class _EstadoRegistroDocente extends State<RegistroDocente> {
       _errorDepartamento = _departamentoSeleccionado == null
           ? 'Selecciona una opción'
           : null;
-      _errorDocumento = _controladorDocumento.text.trim().isEmpty
+      _errorDocumento = documentoLimpio.isEmpty
           ? 'Requerido'
-          : null;
-      _errorTelefono = _controladorTelefono.text.trim().isEmpty
+          : (!RegExp(r'^[0-9A-Za-z]{5,15}$').hasMatch(documentoLimpio)
+                ? 'Documento inválido'
+                : null);
+      _errorTelefono = telefonoLimpio.isEmpty
           ? 'Requerido'
-          : null;
+          : (!RegExp(r'^[0-9]{7,10}$').hasMatch(telefonoLimpio)
+                ? 'Ingresa entre 7 y 10 dígitos'
+                : null);
 
-      bool claveFuerte =
+      final bool claveFuerte =
           _tiene8Caracteres &&
           _tieneMayuscula &&
           _tieneNumero &&
@@ -148,26 +156,78 @@ class _EstadoRegistroDocente extends State<RegistroDocente> {
       return;
     }
 
-    final datosUsuario = {
-      'nombre': _controladorNombre.text.trim(),
-      'correo': _controladorCorreo.text.trim().toLowerCase(),
-      'rol': 'docente',
-      'departamento': _departamentoSeleccionado,
-      'tipo_documento': _tipoDocumentoSeleccionado,
-      'documento': _controladorDocumento.text.trim(),
-      'telefono': 'co +57 ${_controladorTelefono.text.trim()}',
-      'fecha_registro': FieldValue.serverTimestamp(),
-    };
+    setState(() => _cargando = true);
+    User? usuarioCreado;
 
-    Navigator.push(
-      context,
-      MaterialPageRoute(
-        builder: (context) => RegistroDocentePaso2(
-          datosUsuario: datosUsuario,
-          clave: _controladorClave.text,
+    try {
+      final String correoNormalizado = _controladorCorreo.text
+          .trim()
+          .toLowerCase();
+
+      final UserCredential credencial = await FirebaseAuth.instance
+          .createUserWithEmailAndPassword(
+            email: correoNormalizado,
+            password: _controladorClave.text,
+          );
+      usuarioCreado = credencial.user;
+
+      await FirebaseFirestore.instance
+          .collection('usuarios')
+          .doc(usuarioCreado!.uid)
+          .set({
+            'nombre': _controladorNombre.text.trim(),
+            'correo': correoNormalizado,
+            'rol': 'docente',
+            'departamento': _departamentoSeleccionado,
+            'tipo_documento': _tipoDocumentoSeleccionado,
+            'documento': documentoLimpio,
+            'telefono': 'co +57 $telefonoLimpio',
+            'fecha_registro': FieldValue.serverTimestamp(),
+            'estado': 'pendiente',
+          });
+
+      await usuarioCreado.sendEmailVerification();
+
+      if (!mounted) return;
+      Navigator.pushReplacement(
+        context,
+        MaterialPageRoute(
+          builder: (context) => RegistroDocentePaso2(correo: correoNormalizado),
         ),
-      ),
-    );
+      );
+    } on FirebaseAuthException catch (e) {
+      String mensaje = 'Error al registrarse.';
+      if (e.code == 'email-already-in-use') {
+        mensaje = 'Este correo ya está registrado.';
+      } else if (e.code == 'invalid-email') {
+        mensaje = 'El formato del correo no es válido.';
+      } else if (e.code == 'network-request-failed') {
+        mensaje = 'Sin conexión a internet. Revisa tu red.';
+      }
+
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(mensaje), backgroundColor: _colorError),
+        );
+      }
+    } catch (_) {
+      try {
+        await usuarioCreado?.delete();
+      } catch (_) {}
+
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text(
+              'No se pudo guardar tu perfil. Verifica tu conexión e intenta de nuevo.',
+            ),
+            backgroundColor: _colorError,
+          ),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _cargando = false);
+    }
   }
 
   @override
@@ -230,13 +290,13 @@ class _EstadoRegistroDocente extends State<RegistroDocente> {
         ],
       ),
       centerTitle: true,
-      actions: const [
+      actions: [
         Padding(
-          padding: EdgeInsets.only(right: 16),
-          child: CircleAvatar(
-            backgroundColor: _colorDocente,
-            radius: 16,
-            child: Icon(Icons.person, color: Colors.white, size: 20),
+          padding: const EdgeInsets.only(right: 16),
+          child: SizedBox(
+            height: 32,
+            width: 32,
+            child: Image.asset('recursos/imagenes/logo_presente.png'),
           ),
         ),
       ],
@@ -262,13 +322,13 @@ class _EstadoRegistroDocente extends State<RegistroDocente> {
                   vertical: 6,
                 ),
                 decoration: BoxDecoration(
-                  color: const Color(0xFFE6EBEA),
+                  color: _colorDocente,
                   borderRadius: BorderRadius.circular(12),
                 ),
                 child: const Text(
                   'PASO 1 DE 2',
                   style: TextStyle(
-                    color: _colorDocente,
+                    color: Colors.white,
                     fontWeight: FontWeight.bold,
                     fontSize: 10,
                   ),
@@ -286,12 +346,19 @@ class _EstadoRegistroDocente extends State<RegistroDocente> {
                   ),
                 ),
               ),
-              const Text(
-                '50%',
-                style: TextStyle(
-                  color: Colors.black87,
-                  fontWeight: FontWeight.bold,
-                  fontSize: 12,
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                decoration: BoxDecoration(
+                  color: const Color(0xFFE8F5EE),
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                child: const Text(
+                  '50%',
+                  style: TextStyle(
+                    color: _colorDocente,
+                    fontWeight: FontWeight.bold,
+                    fontSize: 10,
+                  ),
                 ),
               ),
             ],
@@ -299,7 +366,7 @@ class _EstadoRegistroDocente extends State<RegistroDocente> {
           const SizedBox(height: 16),
           LinearProgressIndicator(
             value: 0.5,
-            backgroundColor: const Color(0xFFE6EBEA),
+            backgroundColor: const Color(0xFFE8F5EE),
             valueColor: const AlwaysStoppedAnimation<Color>(_colorDocente),
             borderRadius: BorderRadius.circular(4),
             minHeight: 6,
@@ -348,6 +415,9 @@ class _EstadoRegistroDocente extends State<RegistroDocente> {
           _controladorNombre,
           _focoNombre,
           _errorNombre,
+          alCambiar: () {
+            if (_errorNombre != null) setState(() => _errorNombre = null);
+          },
         ),
         const SizedBox(height: 16),
         _construirCampoCorreo(),
@@ -403,9 +473,9 @@ class _EstadoRegistroDocente extends State<RegistroDocente> {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               const Text(
-                'REQUISITOS DE CONTRASEÑA:',
+                'REQUISITOS DE SEGURIDAD',
                 style: TextStyle(
-                  fontSize: 11,
+                  fontSize: 10,
                   fontWeight: FontWeight.bold,
                   color: Colors.black54,
                 ),
@@ -445,7 +515,7 @@ class _EstadoRegistroDocente extends State<RegistroDocente> {
           child: Checkbox(
             value: _terminosAceptados,
             onChanged: (val) => setState(() {
-              _terminosAceptados = val!;
+              _terminosAceptados = val ?? false;
               if (_terminosAceptados) _errorTerminos = false;
             }),
             activeColor: _colorDocente,
@@ -457,12 +527,26 @@ class _EstadoRegistroDocente extends State<RegistroDocente> {
         ),
         const SizedBox(width: 12),
         Expanded(
-          child: Text(
-            'Acepto la política de tratamiento de datos personales de la Universidad de la Amazonia.',
-            style: TextStyle(
-              fontSize: 12,
-              color: _errorTerminos ? _colorError : Colors.black87,
-              height: 1.4,
+          child: Text.rich(
+            TextSpan(
+              style: TextStyle(
+                fontSize: 12,
+                color: _errorTerminos ? _colorError : Colors.black87,
+                height: 1.4,
+              ),
+              children: const [
+                TextSpan(text: 'Acepto la '),
+                TextSpan(
+                  text: 'política de tratamiento de datos personales',
+                  style: TextStyle(
+                    decoration: TextDecoration.underline,
+                    color: _colorDocente,
+                  ),
+                ),
+                TextSpan(
+                  text: ' de la Universidad de la Amazonia para control de asistencia académica.',
+                ),
+              ],
             ),
           ),
         ),
@@ -475,7 +559,7 @@ class _EstadoRegistroDocente extends State<RegistroDocente> {
       width: double.infinity,
       height: 54,
       child: ElevatedButton(
-        onPressed: _continuarPasoOTP,
+        onPressed: _cargando ? null : _registrarDocente,
         style: ElevatedButton.styleFrom(
           backgroundColor: _colorDocente,
           foregroundColor: Colors.white,
@@ -484,17 +568,26 @@ class _EstadoRegistroDocente extends State<RegistroDocente> {
             borderRadius: BorderRadius.circular(14),
           ),
         ),
-        child: const Row(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            Text(
-              'Continuar al Paso 2',
-              style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
-            ),
-            SizedBox(width: 8),
-            Icon(Icons.arrow_forward, size: 20),
-          ],
-        ),
+        child: _cargando
+            ? const SizedBox(
+                width: 24,
+                height: 24,
+                child: CircularProgressIndicator(
+                  color: Colors.white,
+                  strokeWidth: 2,
+                ),
+              )
+            : const Row(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  Text(
+                    'Crear Cuenta y Continuar',
+                    style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+                  ),
+                  SizedBox(width: 8),
+                  Icon(Icons.arrow_forward, size: 20),
+                ],
+              ),
       ),
     );
   }
@@ -521,8 +614,6 @@ class _EstadoRegistroDocente extends State<RegistroDocente> {
       ),
     );
   }
-
-  // --- WIDGETS AUXILIARES ---
 
   Widget _construirTarjeta({
     required String titulo,
@@ -567,8 +658,10 @@ class _EstadoRegistroDocente extends State<RegistroDocente> {
     IconData icono,
     TextEditingController controlador,
     FocusNode foco,
-    String? error,
-  ) {
+    String? error, {
+    required VoidCallback alCambiar,
+    TextInputType tipoTeclado = TextInputType.text,
+  }) {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -584,10 +677,8 @@ class _EstadoRegistroDocente extends State<RegistroDocente> {
         TextField(
           controller: controlador,
           focusNode: foco,
-          keyboardType: TextInputType.text,
-          onChanged: (_) {
-            if (error != null) setState(() => _errorNombre = null);
-          },
+          keyboardType: tipoTeclado,
+          onChanged: (_) => alCambiar(),
           decoration: InputDecoration(
             errorText: error,
             prefixIcon: Icon(
@@ -633,7 +724,7 @@ class _EstadoRegistroDocente extends State<RegistroDocente> {
             Container(
               padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
               decoration: BoxDecoration(
-                color: const Color(0xFFD1E7DD),
+                color: const Color(0xFFE8F5EE),
                 borderRadius: BorderRadius.circular(12),
               ),
               child: const Text(
@@ -652,6 +743,7 @@ class _EstadoRegistroDocente extends State<RegistroDocente> {
           controller: _controladorCorreo,
           focusNode: _focoCorreo,
           keyboardType: TextInputType.emailAddress,
+          autocorrect: false,
           onChanged: (_) => setState(() => _errorCorreo = null),
           decoration: InputDecoration(
             errorText: _errorCorreo,
@@ -679,14 +771,22 @@ class _EstadoRegistroDocente extends State<RegistroDocente> {
         if (_errorCorreo == null)
           Padding(
             padding: const EdgeInsets.only(top: 4),
-            child: Text(
-              'Debe terminar en @udla.edu.co',
-              style: TextStyle(
-                fontSize: 11,
-                color: _correoValido || _controladorCorreo.text.isEmpty
-                    ? Colors.black54
-                    : _colorError,
-              ),
+            child: Row(
+              children: [
+                Icon(
+                  Icons.check_box_outlined,
+                  size: 12,
+                  color: _correoValido ? _colorDocente : Colors.black45,
+                ),
+                const SizedBox(width: 4),
+                Text(
+                  'Debe terminar en @udla.edu.co',
+                  style: TextStyle(
+                    fontSize: 11,
+                    color: _correoValido ? _colorDocente : Colors.black54,
+                  ),
+                ),
+              ],
             ),
           ),
       ],
@@ -815,7 +915,11 @@ class _EstadoRegistroDocente extends State<RegistroDocente> {
                   controller: _controladorDocumento,
                   focusNode: _focoDocumento,
                   keyboardType: TextInputType.number,
-                  onChanged: (_) => setState(() => _errorDocumento = null),
+                  onChanged: (_) {
+                    if (_errorDocumento != null) {
+                      setState(() => _errorDocumento = null);
+                    }
+                  },
                   decoration: const InputDecoration(
                     border: InputBorder.none,
                     contentPadding: EdgeInsets.symmetric(
@@ -883,7 +987,11 @@ class _EstadoRegistroDocente extends State<RegistroDocente> {
                   controller: _controladorTelefono,
                   focusNode: _focoTelefono,
                   keyboardType: TextInputType.phone,
-                  onChanged: (_) => setState(() => _errorTelefono = null),
+                  onChanged: (_) {
+                    if (_errorTelefono != null) {
+                      setState(() => _errorTelefono = null);
+                    }
+                  },
                   decoration: const InputDecoration(
                     border: InputBorder.none,
                     contentPadding: EdgeInsets.symmetric(

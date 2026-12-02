@@ -341,7 +341,7 @@ class _EstadoRegistroEstudiante extends State<RegistroEstudiante> {
                   borderRadius: BorderRadius.circular(12),
                 ),
                 child: const Text(
-                  '50% completado',
+                  '50%',
                   style: TextStyle(
                     color: _colorEstudiante,
                     fontWeight: FontWeight.bold,

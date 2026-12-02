@@ -3,9 +3,10 @@ import 'package:file_picker/file_picker.dart' as fp;
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:excel/excel.dart';
 
+typedef JsonMap = Map<String, dynamic>;
+
 class EstudianteModelo {
   String id;
-  String codigo;
   String nombreCompleto;
   String correoInst;
   String documento;
@@ -14,7 +15,6 @@ class EstudianteModelo {
 
   EstudianteModelo({
     required this.id,
-    required this.codigo,
     required this.nombreCompleto,
     required this.correoInst,
     required this.documento,
@@ -22,9 +22,8 @@ class EstudianteModelo {
     this.telefono = '',
   });
 
-  Map<String, dynamic> toMap() {
+  JsonMap toMap() {
     return {
-      'codigo': codigo,
       'nombreCompleto': nombreCompleto,
       'correoInst': correoInst,
       'documento': documento,
@@ -34,13 +33,13 @@ class EstudianteModelo {
     };
   }
 
-  factory EstudianteModelo.fromMap(String id, Map<String, dynamic> map) {
+  factory EstudianteModelo.fromMap(String id, JsonMap map) {
+    final String docGuardado = (map['documento'] ?? '').toString().trim();
     return EstudianteModelo(
       id: id,
-      codigo: (map['codigo'] ?? '').toString(),
       nombreCompleto: (map['nombreCompleto'] ?? '').toString(),
       correoInst: (map['correoInst'] ?? '').toString(),
-      documento: (map['documento'] ?? '').toString(),
+      documento: docGuardado.isNotEmpty ? docGuardado : id,
       programa: (map['programa'] ?? 'INGENIERIA DE SISTEMAS').toString(),
       telefono: (map['telefono'] ?? '').toString(),
     );
@@ -93,11 +92,9 @@ class _EstadoGestionarEstudiantes extends State<GestionarEstudiantes> {
     return limpio.replaceAll(RegExp(r'\.0+$'), '');
   }
 
-  String _obtenerIdEstable(String documento, String codigo) {
+  String _obtenerIdEstable(String documento) {
     final String docNorm = _normalizarId(documento);
     if (docNorm.isNotEmpty) return docNorm;
-    final String codNorm = _normalizarId(codigo);
-    if (codNorm.isNotEmpty) return codNorm;
     return DateTime.now().millisecondsSinceEpoch.toString();
   }
 
@@ -148,11 +145,9 @@ class _EstadoGestionarEstudiantes extends State<GestionarEstudiantes> {
 
       for (final estudiante in _estudiantes) {
         final String docNorm = _normalizarId(estudiante.documento);
-        final String codNorm = _normalizarId(estudiante.codigo);
-        final String idEstable = _obtenerIdEstable(docNorm, codNorm);
+        final String idEstable = _obtenerIdEstable(docNorm);
 
         estudiante.documento = docNorm;
-        estudiante.codigo = codNorm;
         estudiante.id = idEstable;
         idsVigentes.add(idEstable);
 
@@ -194,9 +189,8 @@ class _EstadoGestionarEstudiantes extends State<GestionarEstudiantes> {
 
   void _mostrarDialogoAgregarEstudiante() {
     final controllerNombre = TextEditingController();
-    final controllerCodigo = TextEditingController();
-    final controllerCorreo = TextEditingController();
     final controllerDocumento = TextEditingController();
+    final controllerCorreo = TextEditingController();
     final controllerTelefono = TextEditingController();
     bool guardandoModal = false;
 
@@ -236,10 +230,10 @@ class _EstadoGestionarEstudiantes extends State<GestionarEstudiantes> {
                 ),
                 const SizedBox(height: 10),
                 TextField(
-                  controller: controllerCodigo,
+                  controller: controllerDocumento,
                   keyboardType: TextInputType.number,
                   decoration: InputDecoration(
-                    labelText: 'Código Estudiante',
+                    labelText: 'No. Documento (Cédula/TI)',
                     filled: true,
                     fillColor: Colors.white,
                     border: OutlineInputBorder(
@@ -255,20 +249,6 @@ class _EstadoGestionarEstudiantes extends State<GestionarEstudiantes> {
                   decoration: InputDecoration(
                     labelText: 'Correo Institucional',
                     hintText: 'usuario@udla.edu.co',
-                    filled: true,
-                    fillColor: Colors.white,
-                    border: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(12),
-                      borderSide: BorderSide.none,
-                    ),
-                  ),
-                ),
-                const SizedBox(height: 10),
-                TextField(
-                  controller: controllerDocumento,
-                  keyboardType: TextInputType.number,
-                  decoration: InputDecoration(
-                    labelText: 'No. Documento (Cédula/TI)',
                     filled: true,
                     fillColor: Colors.white,
                     border: OutlineInputBorder(
@@ -315,47 +295,30 @@ class _EstadoGestionarEstudiantes extends State<GestionarEstudiantes> {
                   ? null
                   : () async {
                       final String nombre = controllerNombre.text.trim();
-                      final String codigo = _normalizarId(
-                        controllerCodigo.text,
+                      final String documentoDigitado = _normalizarId(
+                        controllerDocumento.text,
                       );
                       String correo = controllerCorreo.text.trim();
 
-                      if (nombre.isEmpty || codigo.isEmpty) {
+                      if (nombre.isEmpty || documentoDigitado.isEmpty) {
                         _mostrarMensaje(
-                          'Nombre y Código son obligatorios.',
+                          'Nombre y Documento son obligatorios.',
                           esError: true,
                         );
                         return;
                       }
 
-                      final String documentoDigitado = _normalizarId(
-                        controllerDocumento.text,
+                      final bool yaExiste = _estudiantes.any(
+                        (e) =>
+                            _normalizarId(e.documento) == documentoDigitado ||
+                            e.id == documentoDigitado,
                       );
-
-                      if (documentoDigitado.isNotEmpty) {
-                        final bool yaExiste = _estudiantes.any(
-                          (e) =>
-                              _normalizarId(e.documento) == documentoDigitado ||
-                              e.id == documentoDigitado,
+                      if (yaExiste) {
+                        _mostrarMensaje(
+                          'El documento $documentoDigitado ya está registrado.',
+                          esError: true,
                         );
-                        if (yaExiste) {
-                          _mostrarMensaje(
-                            'El documento $documentoDigitado ya está registrado.',
-                            esError: true,
-                          );
-                          return;
-                        }
-                      } else {
-                        final bool codigoExiste = _estudiantes.any(
-                          (e) => _normalizarId(e.codigo) == codigo,
-                        );
-                        if (codigoExiste) {
-                          _mostrarMensaje(
-                            'El código $codigo ya está registrado.',
-                            esError: true,
-                          );
-                          return;
-                        }
+                        return;
                       }
 
                       if (correo.isNotEmpty) {
@@ -375,12 +338,10 @@ class _EstadoGestionarEstudiantes extends State<GestionarEstudiantes> {
                       try {
                         final String idEstable = _obtenerIdEstable(
                           documentoDigitado,
-                          codigo,
                         );
 
                         final nuevoEstudiante = EstudianteModelo(
                           id: idEstable,
-                          codigo: codigo,
                           nombreCompleto: nombre,
                           correoInst: correo,
                           documento: documentoDigitado,
@@ -974,6 +935,9 @@ class _EstadoGestionarEstudiantes extends State<GestionarEstudiantes> {
               separatorBuilder: (context, index) => const SizedBox(height: 8),
               itemBuilder: (context, index) {
                 final estudiante = _estudiantes[index];
+                final String documentoVisible = estudiante.documento.isNotEmpty
+                    ? estudiante.documento
+                    : estudiante.id;
                 return Container(
                   padding: const EdgeInsets.symmetric(
                     horizontal: 10,
@@ -1015,7 +979,7 @@ class _EstadoGestionarEstudiantes extends State<GestionarEstudiantes> {
                             Row(
                               children: [
                                 Text(
-                                  estudiante.codigo,
+                                  documentoVisible,
                                   style: TextStyle(
                                     fontSize: 11,
                                     fontWeight: FontWeight.bold,
@@ -1203,9 +1167,6 @@ class _EstadoGestionarEstudiantes extends State<GestionarEstudiantes> {
             final row = sheet.rows[i];
             if (row.isEmpty) continue;
 
-            final String codigo = (row.length > 1 && row[1] != null)
-                ? _normalizarId(row[1]!.value.toString())
-                : '';
             String correo = (row.length > 3 && row[3] != null)
                 ? row[3]!.value.toString().trim()
                 : '';
@@ -1219,20 +1180,15 @@ class _EstadoGestionarEstudiantes extends State<GestionarEstudiantes> {
                 ? row[7]!.value.toString().trim()
                 : '';
 
-            if (nombre.isEmpty || codigo.isEmpty) continue;
+            if (nombre.isEmpty || documento.isEmpty) continue;
 
             final bool existe =
                 _estudiantes.any(
                   (e) =>
-                      (documento.isNotEmpty &&
-                          _normalizarId(e.documento) == documento) ||
-                      _normalizarId(e.codigo) == codigo,
+                      _normalizarId(e.documento) == documento ||
+                      e.id == documento,
                 ) ||
-                nuevosEstudiantes.any(
-                  (e) =>
-                      (documento.isNotEmpty && e.documento == documento) ||
-                      e.codigo == codigo,
-                );
+                nuevosEstudiantes.any((e) => e.documento == documento);
 
             if (existe) {
               duplicadosOmitidos++;
@@ -1247,12 +1203,11 @@ class _EstadoGestionarEstudiantes extends State<GestionarEstudiantes> {
               }
             }
 
-            final String idEstable = _obtenerIdEstable(documento, codigo);
+            final String idEstable = _obtenerIdEstable(documento);
 
             nuevosEstudiantes.add(
               EstudianteModelo(
                 id: idEstable,
-                codigo: codigo,
                 nombreCompleto: nombre,
                 correoInst: correo,
                 documento: documento,
@@ -1299,11 +1254,10 @@ class _EstadoGestionarEstudiantes extends State<GestionarEstudiantes> {
     final controllerNombre = TextEditingController(
       text: estudiante.nombreCompleto,
     );
-    final controllerCodigo = TextEditingController(text: estudiante.codigo);
-    final controllerCorreo = TextEditingController(text: estudiante.correoInst);
     final controllerDocumento = TextEditingController(
       text: estudiante.documento,
     );
+    final controllerCorreo = TextEditingController(text: estudiante.correoInst);
     final controllerTelefono = TextEditingController(text: estudiante.telefono);
     bool guardandoModal = false;
 
@@ -1343,10 +1297,10 @@ class _EstadoGestionarEstudiantes extends State<GestionarEstudiantes> {
                 ),
                 const SizedBox(height: 10),
                 TextField(
-                  controller: controllerCodigo,
+                  controller: controllerDocumento,
                   keyboardType: TextInputType.number,
                   decoration: InputDecoration(
-                    labelText: 'Código Estudiante',
+                    labelText: 'No. Documento (Cédula/TI)',
                     filled: true,
                     fillColor: Colors.white,
                     border: OutlineInputBorder(
@@ -1361,20 +1315,6 @@ class _EstadoGestionarEstudiantes extends State<GestionarEstudiantes> {
                   keyboardType: TextInputType.emailAddress,
                   decoration: InputDecoration(
                     labelText: 'Correo Institucional',
-                    filled: true,
-                    fillColor: Colors.white,
-                    border: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(12),
-                      borderSide: BorderSide.none,
-                    ),
-                  ),
-                ),
-                const SizedBox(height: 10),
-                TextField(
-                  controller: controllerDocumento,
-                  keyboardType: TextInputType.number,
-                  decoration: InputDecoration(
-                    labelText: 'No. Documento (Cédula/TI)',
                     filled: true,
                     fillColor: Colors.white,
                     border: OutlineInputBorder(
@@ -1421,20 +1361,30 @@ class _EstadoGestionarEstudiantes extends State<GestionarEstudiantes> {
                   ? null
                   : () async {
                       final String nombre = controllerNombre.text.trim();
-                      final String codigo = _normalizarId(
-                        controllerCodigo.text,
-                      );
                       final String documento = _normalizarId(
                         controllerDocumento.text,
                       );
                       String correo = controllerCorreo.text.trim();
 
-                      if (nombre.isEmpty || codigo.isEmpty) {
+                      if (nombre.isEmpty || documento.isEmpty) {
                         _mostrarMensaje(
-                          'Nombre y Código son obligatorios.',
+                          'Nombre y Documento son obligatorios.',
                           esError: true,
                         );
                         return;
+                      }
+
+                      for (int i = 0; i < _estudiantes.length; i++) {
+                        if (i == index) continue;
+                        if (_normalizarId(_estudiantes[i].documento) ==
+                                documento ||
+                            _estudiantes[i].id == documento) {
+                          _mostrarMensaje(
+                            'Ya existe otro estudiante con el documento $documento.',
+                            esError: true,
+                          );
+                          return;
+                        }
                       }
 
                       if (correo.isNotEmpty) {
@@ -1454,12 +1404,10 @@ class _EstadoGestionarEstudiantes extends State<GestionarEstudiantes> {
                       try {
                         final String nuevoIdEstable = _obtenerIdEstable(
                           documento,
-                          codigo,
                         );
 
                         final estudianteActualizado = EstudianteModelo(
                           id: nuevoIdEstable,
-                          codigo: codigo,
                           nombreCompleto: nombre,
                           correoInst: correo,
                           documento: documento,

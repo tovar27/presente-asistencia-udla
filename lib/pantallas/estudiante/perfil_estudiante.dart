@@ -575,40 +575,14 @@ class _EstadoPerfilEstudiante extends State<PerfilEstudiante> {
             child: const Row(
               mainAxisSize: MainAxisSize.min,
               children: [
-                Icon(Icons.circle, size: 8, color: Color(0xFF4ADE80)),
+                Icon(Icons.circle, color: Colors.white, size: 8),
                 SizedBox(width: 8),
                 Flexible(
                   child: Text(
-                    'Estudiante Activo • 2026-2',
+                    'Estudiante Activo',
                     style: TextStyle(
                       fontSize: 11.5,
                       fontWeight: FontWeight.w600,
-                      color: Colors.white,
-                    ),
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                ),
-              ],
-            ),
-          ),
-          const SizedBox(height: 8),
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
-            decoration: BoxDecoration(
-              color: Colors.white.withValues(alpha: 0.14),
-              borderRadius: BorderRadius.circular(20),
-            ),
-            child: const Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Icon(Icons.location_on_outlined, size: 14, color: Colors.white),
-                SizedBox(width: 6),
-                Flexible(
-                  child: Text(
-                    'Florencia (Principal)',
-                    style: TextStyle(
-                      fontSize: 11.5,
-                      fontWeight: FontWeight.w500,
                       color: Colors.white,
                     ),
                     overflow: TextOverflow.ellipsis,
@@ -804,49 +778,23 @@ class _EstadoPerfilEstudiante extends State<PerfilEstudiante> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          const Row(
             children: [
-              const Expanded(
-                child: Row(
-                  children: [
-                    Icon(
-                      Icons.verified_user_outlined,
-                      size: 18,
-                      color: _colorEstudiante,
-                    ),
-                    SizedBox(width: 8),
-                    Flexible(
-                      child: Text(
-                        'Datos Institucionales',
-                        style: TextStyle(
-                          fontSize: 14,
-                          fontWeight: FontWeight.bold,
-                          color: Colors.black87,
-                        ),
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                    ),
-                  ],
-                ),
+              Icon(
+                Icons.verified_user_outlined,
+                size: 18,
+                color: _colorEstudiante,
               ),
-              const SizedBox(width: 8),
-              Container(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 10,
-                  vertical: 4,
-                ),
-                decoration: BoxDecoration(
-                  color: const Color(0xFFFDECEE),
-                  borderRadius: BorderRadius.circular(12),
-                ),
-                child: const Text(
-                  'SIA Validado',
+              SizedBox(width: 8),
+              Flexible(
+                child: Text(
+                  'Datos Institucionales',
                   style: TextStyle(
-                    fontSize: 10.5,
+                    fontSize: 14,
                     fontWeight: FontWeight.bold,
-                    color: _colorEstudiante,
+                    color: Colors.black87,
                   ),
+                  overflow: TextOverflow.ellipsis,
                 ),
               ),
             ],
@@ -868,7 +816,6 @@ class _EstadoPerfilEstudiante extends State<PerfilEstudiante> {
             icono: Icons.account_balance_outlined,
             etiqueta: 'PROGRAMA ACADÉMICO',
             valor: programa,
-            subvalor: 'Facultad de Ingeniería • Sede Florencia',
           ),
         ],
       ),
@@ -891,7 +838,6 @@ class _EstadoPerfilEstudiante extends State<PerfilEstudiante> {
     required IconData icono,
     required String etiqueta,
     required String valor,
-    String? subvalor,
   }) {
     return Row(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -920,13 +866,6 @@ class _EstadoPerfilEstudiante extends State<PerfilEstudiante> {
                   color: Colors.black87,
                 ),
               ),
-              if (subvalor != null) ...[
-                const SizedBox(height: 2),
-                Text(
-                  subvalor,
-                  style: const TextStyle(fontSize: 11, color: Colors.black54),
-                ),
-              ],
             ],
           ),
         ),

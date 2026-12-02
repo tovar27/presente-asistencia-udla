@@ -1379,12 +1379,8 @@ class _EstadoHomeEstudiante extends State<HomeEstudiante> {
               ),
               SizedBox(height: 4),
               Text(
-                'Mínimo reglamentario: 80% de asistencia semestral',
-                style: TextStyle(
-                  fontSize: 12,
-                  fontWeight: FontWeight.w600,
-                  color: Colors.black54,
-                ),
+                'Aquí puede ver el progreso de sus cursos y registrar asistencia',
+                style: TextStyle(fontSize: 12, color: Colors.black54),
               ),
             ],
           ),
