@@ -355,19 +355,6 @@ class _PerfilDocenteScreenState extends State<PerfilDocenteScreen> {
                   child: Icon(Icons.person, size: 45, color: Colors.black26),
                 ),
               ),
-              Positioned(
-                bottom: -4,
-                right: -4,
-                child: Container(
-                  width: 20,
-                  height: 20,
-                  decoration: BoxDecoration(
-                    color: Colors.white,
-                    shape: BoxShape.circle,
-                    border: Border.all(color: _colorPrimario, width: 3),
-                  ),
-                ),
-              ),
             ],
           ),
           const SizedBox(height: 16),

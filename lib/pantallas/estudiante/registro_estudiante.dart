@@ -16,6 +16,32 @@ class _EstadoRegistroEstudiante extends State<RegistroEstudiante> {
   static const Color _colorFondoCampo = Color(0xFFF4F6F9);
   static const Color _colorError = Color(0xFFB3261E);
 
+  static const List<String> _programasUniamazonia = [
+    'Administración de Empresas',
+    'Administración Financiera',
+    'Biología',
+    'Contaduría Pública',
+    'Derecho',
+    'Enfermería',
+    'Ingeniería Agroecológica',
+    'Ingeniería de Alimentos',
+    'Ingeniería de Sistemas',
+    'Licenciatura en Ciencias Sociales',
+    'Licenciatura en Educación Artística',
+    'Licenciatura en Educación Física, Deportes y Recreación',
+    'Licenciatura en Educación Infantil',
+    'Licenciatura en Lenguas Extranjeras con Énfasis en Inglés',
+    'Licenciatura en Literatura y Lengua Castellana',
+    'Licenciatura en Matemáticas',
+    'Medicina Veterinaria y Zootecnia',
+    'Mercadeo',
+    'Psicología',
+    'Química',
+    'Tecnología en Criminalística',
+    'Tecnología en Desarrollo de Software',
+    'Tecnología en Informática y Sistemas',
+  ];
+
   final TextEditingController _controladorNombre = TextEditingController();
   final TextEditingController _controladorCorreo = TextEditingController();
   final TextEditingController _controladorDocumento = TextEditingController();
@@ -26,6 +52,7 @@ class _EstadoRegistroEstudiante extends State<RegistroEstudiante> {
 
   final FocusNode _focoNombre = FocusNode();
   final FocusNode _focoCorreo = FocusNode();
+  final FocusNode _focoPrograma = FocusNode();
   final FocusNode _focoDocumento = FocusNode();
   final FocusNode _focoTelefono = FocusNode();
   final FocusNode _focoClave = FocusNode();
@@ -33,12 +60,14 @@ class _EstadoRegistroEstudiante extends State<RegistroEstudiante> {
 
   String? _errorNombre;
   String? _errorCorreo;
+  String? _errorPrograma;
   String? _errorDocumento;
   String? _errorTelefono;
   String? _errorClave;
   String? _errorConfirmarClave;
   bool _errorTerminos = false;
 
+  String? _programaSeleccionado;
   String _tipoDocumentoSeleccionado = 'C.C.';
   bool _ocultarClave = true;
   bool _ocultarConfirmarClave = true;
@@ -70,6 +99,7 @@ class _EstadoRegistroEstudiante extends State<RegistroEstudiante> {
 
     _focoNombre.dispose();
     _focoCorreo.dispose();
+    _focoPrograma.dispose();
     _focoDocumento.dispose();
     _focoTelefono.dispose();
     _focoClave.dispose();
@@ -91,6 +121,10 @@ class _EstadoRegistroEstudiante extends State<RegistroEstudiante> {
       _errorCorreo = _controladorCorreo.text.trim().isEmpty
           ? 'Requerido'
           : (!_correoValido ? 'Debe ser un correo @udla.edu.co' : null);
+      _errorPrograma =
+          (_programaSeleccionado == null || _programaSeleccionado!.isEmpty)
+          ? 'Requerido'
+          : null;
       _errorDocumento = documentoLimpio.isEmpty
           ? 'Requerido'
           : (!RegExp(r'^[0-9A-Za-z]{5,15}$').hasMatch(documentoLimpio)
@@ -120,6 +154,7 @@ class _EstadoRegistroEstudiante extends State<RegistroEstudiante> {
     FocusNode? primerFocoError;
     if (_errorNombre != null) primerFocoError ??= _focoNombre;
     if (_errorCorreo != null) primerFocoError ??= _focoCorreo;
+    if (_errorPrograma != null) primerFocoError ??= _focoPrograma;
     if (_errorDocumento != null) primerFocoError ??= _focoDocumento;
     if (_errorTelefono != null) primerFocoError ??= _focoTelefono;
     if (_errorClave != null) primerFocoError ??= _focoClave;
@@ -163,6 +198,7 @@ class _EstadoRegistroEstudiante extends State<RegistroEstudiante> {
           .set({
             'nombre': _controladorNombre.text.trim(),
             'correo': correoNormalizado,
+            'programa': _programaSeleccionado,
             'rol': 'estudiante',
             'tipo_documento': _tipoDocumentoSeleccionado,
             'documento': documentoLimpio,
@@ -409,6 +445,79 @@ class _EstadoRegistroEstudiante extends State<RegistroEstudiante> {
         ),
         const SizedBox(height: 16),
         _construirCampoCorreo(),
+        const SizedBox(height: 16),
+        _construirCampoPrograma(),
+      ],
+    );
+  }
+
+  Widget _construirCampoPrograma() {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          'Programa Académico *',
+          style: TextStyle(
+            fontSize: 12,
+            fontWeight: FontWeight.bold,
+            color: _errorPrograma != null ? _colorError : Colors.black87,
+          ),
+        ),
+        const SizedBox(height: 8),
+        DropdownButtonFormField<String>(
+          value: _programaSeleccionado,
+          focusNode: _focoPrograma,
+          isExpanded: true,
+          icon: const Icon(Icons.keyboard_arrow_down, color: Colors.black54),
+          hint: const Text(
+            'Selecciona tu programa académico',
+            style: TextStyle(fontSize: 14, color: Colors.black45),
+            overflow: TextOverflow.ellipsis,
+          ),
+          items: _programasUniamazonia
+              .map(
+                (String programa) => DropdownMenuItem<String>(
+                  value: programa,
+                  child: Text(
+                    programa,
+                    style: const TextStyle(fontSize: 14, color: Colors.black87),
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
+              )
+              .toList(),
+          onChanged: (String? valor) {
+            setState(() {
+              _programaSeleccionado = valor;
+              _errorPrograma = null;
+            });
+          },
+          decoration: InputDecoration(
+            errorText: _errorPrograma,
+            prefixIcon: Icon(
+              Icons.school_outlined,
+              color: _errorPrograma != null ? _colorError : Colors.black54,
+            ),
+            filled: true,
+            fillColor: _colorFondoCampo,
+            contentPadding: const EdgeInsets.symmetric(
+              vertical: 14,
+              horizontal: 12,
+            ),
+            border: OutlineInputBorder(
+              borderRadius: BorderRadius.circular(10),
+              borderSide: BorderSide.none,
+            ),
+            errorBorder: OutlineInputBorder(
+              borderRadius: BorderRadius.circular(10),
+              borderSide: const BorderSide(color: _colorError, width: 1.5),
+            ),
+            focusedErrorBorder: OutlineInputBorder(
+              borderRadius: BorderRadius.circular(10),
+              borderSide: const BorderSide(color: _colorError, width: 2),
+            ),
+          ),
+        ),
       ],
     );
   }

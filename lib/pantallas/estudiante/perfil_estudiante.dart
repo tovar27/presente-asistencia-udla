@@ -154,7 +154,13 @@ class _EstadoPerfilEstudiante extends State<PerfilEstudiante> {
   }
 
   String _formatearPrograma(String raw) {
-    if (raw.isEmpty) return 'Ingeniería de Sistemas';
+    if (raw.isEmpty) return 'Sin programa registrado';
+    final bool esTodoMayuscula = raw == raw.toUpperCase();
+    final bool esTodoMinuscula = raw == raw.toLowerCase();
+    if (!esTodoMayuscula && !esTodoMinuscula) {
+      return raw;
+    }
+
     final List<String> conectores = [
       'de',
       'del',
@@ -163,6 +169,7 @@ class _EstadoPerfilEstudiante extends State<PerfilEstudiante> {
       'los',
       'y',
       'en',
+      'con',
     ];
     return raw
         .toLowerCase()
@@ -492,57 +499,14 @@ class _EstadoPerfilEstudiante extends State<PerfilEstudiante> {
       ),
       child: Column(
         children: [
-          Stack(
-            children: [
-              Container(
-                padding: const EdgeInsets.all(3),
-                decoration: BoxDecoration(
-                  shape: BoxShape.circle,
-                  border: Border.all(
-                    color: Colors.white.withValues(alpha: 0.35),
-                    width: 2.5,
-                  ),
-                ),
-                child: const CircleAvatar(
-                  radius: 40,
-                  backgroundColor: Color(0xFFFDECEE),
-                  child: Icon(Icons.person, size: 46, color: _colorEstudiante),
-                ),
-              ),
-              Positioned(
-                right: 0,
-                bottom: 0,
-                child: GestureDetector(
-                  onTap: () {
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      const SnackBar(
-                        content: Text('Actualizar foto de perfil'),
-                        duration: Duration(seconds: 1),
-                      ),
-                    );
-                  },
-                  child: Container(
-                    padding: const EdgeInsets.all(6),
-                    decoration: BoxDecoration(
-                      color: Colors.white,
-                      shape: BoxShape.circle,
-                      boxShadow: [
-                        BoxShadow(
-                          color: Colors.black.withValues(alpha: 0.15),
-                          blurRadius: 4,
-                          offset: const Offset(0, 2),
-                        ),
-                      ],
-                    ),
-                    child: const Icon(
-                      Icons.camera_alt_outlined,
-                      size: 15,
-                      color: _colorEstudiante,
-                    ),
-                  ),
-                ),
-              ),
-            ],
+          Container(
+            padding: const EdgeInsets.all(3),
+            decoration: BoxDecoration(shape: BoxShape.circle),
+            child: const CircleAvatar(
+              radius: 40,
+              backgroundColor: Color(0xFFFDECEE),
+              child: Icon(Icons.person, size: 46, color: _colorEstudiante),
+            ),
           ),
           const SizedBox(height: 14),
           Text(
