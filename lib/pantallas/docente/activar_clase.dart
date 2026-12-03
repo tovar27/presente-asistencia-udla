@@ -1,3 +1,6 @@
+// Pantalla de clase en vivo del docente: controla el cronómetro de la clase,
+// genera el código QR y el PIN que cambian cada 20 segundos, maneja la tolerancia
+// y permite pasar lista manual, pausar o cerrar y consolidar la asistencia.
 import 'package:flutter/material.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
@@ -38,12 +41,13 @@ class _ActivarClaseState extends State<ActivarClase> {
   final Color _colorPrimario = const Color(0xFF00382A);
   final Color _colorFondo = const Color(0xFFF8F9FE);
 
+  // Relojes de tiempo transcurrido, rotación cada 20 segundos y estado de pausa
   Timer? _timer;
   int _segundosTranscurridos = 0;
   String _fechaHoy = "";
   late String _sesionIdActual;
   Timer? _timerRotacion;
-  int _segundosRotacion = 9;
+  int _segundosRotacion = 20;
   bool _registroPausado = false;
   bool _verificandoCierre = false;
 
@@ -54,6 +58,7 @@ class _ActivarClaseState extends State<ActivarClase> {
   String _bloque = 'Bloque N/A';
   String _detallesSalonProfesor = "Cargando detalles...";
 
+  // Prepara la fecha de hoy, arma el ID de la sesión, carga datos del curso y arranca el reloj de 20s
   @override
   void initState() {
     super.initState();
@@ -79,6 +84,7 @@ class _ActivarClaseState extends State<ActivarClase> {
     _iniciarTimerRotacion();
   }
 
+  // Busca cuántos estudiantes hay matriculados, el bloque, el salón y el nombre del profesor
   Future<void> _cargarDatosCurso() async {
     try {
       DocumentSnapshot cursoDoc = await FirebaseFirestore.instance
@@ -99,6 +105,7 @@ class _ActivarClaseState extends State<ActivarClase> {
         bloque = datos['bloque'] ?? 'Bloque N/A';
       }
 
+      // Si el contador general está en 0, cuenta directamente los documentos de estudiantes inscritos
       if (total == 0) {
         final estudiantesSnap = await FirebaseFirestore.instance
             .collection('cursos')
@@ -148,6 +155,7 @@ class _ActivarClaseState extends State<ActivarClase> {
     }
   }
 
+  // Crea la sesión de hoy en Firebase con su primer código y 15 min de tolerancia si aún no existe
   Future<void> _inicializarSesion() async {
     DocumentSnapshot sesion = await _sesionRef.get();
 
@@ -167,6 +175,7 @@ class _ActivarClaseState extends State<ActivarClase> {
     }
   }
 
+  // Calcula cuánto tiempo lleva abierta la clase desde la hora en que inició
   void _iniciarTemporizador(Timestamp? horaInicioBD) {
     if (horaInicioBD == null) return;
 
@@ -185,6 +194,7 @@ class _ActivarClaseState extends State<ActivarClase> {
     });
   }
 
+  // Cuenta 20 segundos hacia atrás y actualiza el código QR y PIN en Firebase
   void _iniciarTimerRotacion() {
     _timerRotacion?.cancel();
     _timerRotacion = Timer.periodic(const Duration(seconds: 1), (timer) {
@@ -193,7 +203,7 @@ class _ActivarClaseState extends State<ActivarClase> {
           if (_segundosRotacion > 1) {
             _segundosRotacion--;
           } else {
-            _segundosRotacion = 9;
+            _segundosRotacion = 20;
             String nuevoCodigo =
                 "${Random().nextInt(900) + 100} - ${Random().nextInt(900) + 100}";
             _sesionRef.update({'codigoQR': nuevoCodigo});
@@ -203,6 +213,7 @@ class _ActivarClaseState extends State<ActivarClase> {
     });
   }
 
+  // Apaga los relojes al salir de la pantalla para no gastar batería ni internet
   @override
   void dispose() {
     _timer?.cancel();
@@ -217,6 +228,7 @@ class _ActivarClaseState extends State<ActivarClase> {
     return '${horas.toString().padLeft(2, '0')}:${minutos.toString().padLeft(2, '0')}:${segundos.toString().padLeft(2, '0')}';
   }
 
+  // Escucha en vivo los cambios del código y los estudiantes que van registrando asistencia
   @override
   Widget build(BuildContext context) {
     return Scaffold(
@@ -290,6 +302,7 @@ class _ActivarClaseState extends State<ActivarClase> {
     );
   }
 
+  // Barra superior con flecha de regreso y logo de Presente
   PreferredSizeWidget _construirAppBar() {
     return AppBar(
       backgroundColor: _colorFondo,
@@ -335,6 +348,7 @@ class _ActivarClaseState extends State<ActivarClase> {
     );
   }
 
+  // Tarjeta superior con el estado en vivo, nombre de la materia y salón
   Widget _construirEncabezadoClase() {
     return Container(
       padding: const EdgeInsets.all(16),
@@ -460,6 +474,7 @@ class _ActivarClaseState extends State<ActivarClase> {
     );
   }
 
+  // Círculo del cronómetro de la clase con hora de inicio, cierre y tolerancia
   Widget _construirTemporizador() {
     final String rangoHorario = widget.horario.split('(').first.trim();
     final List<String> partesHorario = rangoHorario.split('-');
@@ -604,6 +619,7 @@ class _ActivarClaseState extends State<ActivarClase> {
     );
   }
 
+  // Tarjeta verde con el PIN de 6 dígitos, contador de 20s, código QR y botón Ampliar
   Widget _construirTarjetaCodigoLive(String codigoReal) {
     return Container(
       padding: const EdgeInsets.all(20),
@@ -759,6 +775,7 @@ class _ActivarClaseState extends State<ActivarClase> {
     );
   }
 
+  // Selector de minutos de tolerancia (10, 15 o 20 min) antes de marcar retardo
   Widget _construirSeccionTolerancia(int toleranciaActual) {
     return Container(
       padding: const EdgeInsets.all(16),
@@ -859,6 +876,7 @@ class _ActivarClaseState extends State<ActivarClase> {
     );
   }
 
+  // Barra de progreso y contadores en vivo de presentes, retardos y ausentes
   Widget _construirMonitoreoTiempoReal(
     int presentes,
     int retardos,
@@ -867,6 +885,7 @@ class _ActivarClaseState extends State<ActivarClase> {
     int total = presentes + retardos + ausentes;
     if (total == 0) total = 1;
 
+    // Proporción de ancho que ocupa cada color en la barra superior
     int flexPresentes = ((presentes / total) * 100).toInt();
     int flexRetardos = ((retardos / total) * 100).toInt();
     int flexAusentes = ((ausentes / total) * 100).toInt();
@@ -1085,6 +1104,7 @@ class _ActivarClaseState extends State<ActivarClase> {
     );
   }
 
+  // Muestra los últimos 5 estudiantes que acabaron de marcar asistencia
   Widget _construirListaRegistrosRecientes(
     List<QueryDocumentSnapshot> registros,
   ) {
@@ -1132,6 +1152,7 @@ class _ActivarClaseState extends State<ActivarClase> {
               ? 'A tiempo'
               : (estado == 'retardo' ? 'Retardo' : 'Ausente');
 
+          // Saca las dos primeras iniciales del nombre para mostrarlas en el círculo
           List<String> partesNombre = nombre.trim().split(RegExp(r'\s+'));
           String iniciales = "";
           if (partesNombre.isNotEmpty && partesNombre[0].isNotEmpty) {
@@ -1229,6 +1250,7 @@ class _ActivarClaseState extends State<ActivarClase> {
     );
   }
 
+  // Botones finales para pasar lista manual, pausar el registro o cerrar la clase
   Widget _construirBotonesAccion() {
     return Column(
       children: [
@@ -1329,6 +1351,7 @@ class _ActivarClaseState extends State<ActivarClase> {
     );
   }
 
+  // Abre la lista de estudiantes matriculados y vuelve a contar el total al regresar
   Future<void> _abrirGestionarEstudiantes() async {
     await Navigator.push(
       context,
@@ -1348,6 +1371,7 @@ class _ActivarClaseState extends State<ActivarClase> {
     }
   }
 
+  // Abre la pantalla para marcar asistencia manualmente uno por uno
   void _abrirListaManual() {
     Navigator.push(
       context,
@@ -1362,6 +1386,7 @@ class _ActivarClaseState extends State<ActivarClase> {
     );
   }
 
+  // Pausa o reanuda el cambio automático del código y el registro de estudiantes
   void _alternarPausaRegistro() {
     setState(() {
       _registroPausado = !_registroPausado;
@@ -1388,6 +1413,7 @@ class _ActivarClaseState extends State<ActivarClase> {
     }
   }
 
+  // Revisa si faltan estudiantes por llamar a lista antes de permitir cerrar la clase
   Future<void> _intentarFinalizarClase() async {
     setState(() => _verificandoCierre = true);
 
@@ -1404,6 +1430,7 @@ class _ActivarClaseState extends State<ActivarClase> {
       final QuerySnapshot estudiantesSnap = resultados[0];
       final QuerySnapshot asistenciasSnap = resultados[1];
 
+      // Junta todos los IDs, documentos y códigos de quienes ya marcaron asistencia
       final Set<String> idsRegistrados = {};
       for (final doc in asistenciasSnap.docs) {
         idsRegistrados.add(doc.id.trim());
@@ -1414,6 +1441,7 @@ class _ActivarClaseState extends State<ActivarClase> {
         if (codigo.isNotEmpty) idsRegistrados.add(codigo);
       }
 
+      // Filtra quiénes de los matriculados todavía no aparecen en la lista de hoy
       final List<QueryDocumentSnapshot> pendientes = [];
       for (final estDoc in estudiantesSnap.docs) {
         final data = (estDoc.data() as Map<String, dynamic>?) ?? {};
@@ -1459,6 +1487,7 @@ class _ActivarClaseState extends State<ActivarClase> {
     }
   }
 
+  // Ventana de aviso con los nombres de quienes faltan antes de consolidar
   Future<bool?> _mostrarAdvertenciaFaltantes({
     required int faltantes,
     required List<QueryDocumentSnapshot> pendientes,
@@ -1620,6 +1649,7 @@ class _ActivarClaseState extends State<ActivarClase> {
     );
   }
 
+  // Guarda como ausentes a todos los que faltaron de una sola vez, cierra la sesión y regresa al inicio
   Future<void> _ejecutarCierreClase(
     List<QueryDocumentSnapshot> estudiantesPendientes,
   ) async {
@@ -1670,77 +1700,93 @@ class _ActivarClaseState extends State<ActivarClase> {
     Navigator.pop(context);
   }
 
-  void _mostrarQRAmpliado(BuildContext context, String codigoReal) {
+  // Ventana grande para proyectar el QR y PIN; escucha Firebase para actualizarse sola cada 20s
+  void _mostrarQRAmpliado(BuildContext context, String codigoInicial) {
     showDialog(
       context: context,
-      builder: (BuildContext context) {
+      builder: (BuildContext dialogContext) {
         return Dialog(
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(24),
           ),
           backgroundColor: _colorPrimario,
           insetPadding: const EdgeInsets.all(20),
-          child: Padding(
-            padding: const EdgeInsets.all(24.0),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          child: StreamBuilder<DocumentSnapshot>(
+            stream: _sesionRef.snapshots(),
+            builder: (context, snapshot) {
+              String codigoVivo = codigoInicial;
+              if (snapshot.hasData &&
+                  snapshot.data != null &&
+                  snapshot.data!.exists) {
+                final data = snapshot.data!.data() as Map<String, dynamic>?;
+                if (data != null && data['codigoQR'] != null) {
+                  codigoVivo = data['codigoQR'].toString();
+                }
+              }
+
+              return Padding(
+                padding: const EdgeInsets.all(24.0),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
                   children: [
-                    const Text(
-                      'PROYECCIÓN EN AULA',
-                      style: TextStyle(
-                        color: Colors.white70,
-                        fontSize: 12,
-                        fontWeight: FontWeight.bold,
-                        letterSpacing: 2,
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        const Text(
+                          'PROYECCIÓN EN AULA',
+                          style: TextStyle(
+                            color: Colors.white70,
+                            fontSize: 12,
+                            fontWeight: FontWeight.bold,
+                            letterSpacing: 2,
+                          ),
+                        ),
+                        Container(
+                          decoration: BoxDecoration(
+                            color: Colors.white.withValues(alpha: 0.1),
+                            shape: BoxShape.circle,
+                          ),
+                          child: IconButton(
+                            icon: const Icon(Icons.close, color: Colors.white),
+                            onPressed: () => Navigator.pop(dialogContext),
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 32),
+                    Container(
+                      padding: const EdgeInsets.all(16),
+                      decoration: BoxDecoration(
+                        color: Colors.white,
+                        borderRadius: BorderRadius.circular(16),
+                      ),
+                      child: QrImageView(
+                        data: codigoVivo,
+                        version: QrVersions.auto,
+                        size: 260.0,
+                        backgroundColor: Colors.white,
                       ),
                     ),
-                    Container(
-                      decoration: BoxDecoration(
-                        color: Colors.white.withValues(alpha: 0.1),
-                        shape: BoxShape.circle,
+                    const SizedBox(height: 32),
+                    Text(
+                      codigoVivo,
+                      style: const TextStyle(
+                        fontSize: 52,
+                        fontWeight: FontWeight.bold,
+                        color: Colors.white,
+                        letterSpacing: 8,
                       ),
-                      child: IconButton(
-                        icon: const Icon(Icons.close, color: Colors.white),
-                        onPressed: () => Navigator.pop(context),
-                      ),
+                    ),
+                    const SizedBox(height: 16),
+                    const Text(
+                      'Escanea el código o ingresa el PIN en la app',
+                      style: TextStyle(color: Colors.white70, fontSize: 12),
+                      textAlign: TextAlign.center,
                     ),
                   ],
                 ),
-                const SizedBox(height: 32),
-                Container(
-                  padding: const EdgeInsets.all(16),
-                  decoration: BoxDecoration(
-                    color: Colors.white,
-                    borderRadius: BorderRadius.circular(16),
-                  ),
-                  child: QrImageView(
-                    data: codigoReal,
-                    version: QrVersions.auto,
-                    size: 260.0,
-                    backgroundColor: Colors.white,
-                  ),
-                ),
-                const SizedBox(height: 32),
-                Text(
-                  codigoReal,
-                  style: const TextStyle(
-                    fontSize: 52,
-                    fontWeight: FontWeight.bold,
-                    color: Colors.white,
-                    letterSpacing: 8,
-                  ),
-                ),
-                const SizedBox(height: 16),
-                const Text(
-                  'Escanea el código o ingresa el PIN en la app',
-                  style: TextStyle(color: Colors.white70, fontSize: 12),
-                  textAlign: TextAlign.center,
-                ),
-              ],
-            ),
+              );
+            },
           ),
         );
       },

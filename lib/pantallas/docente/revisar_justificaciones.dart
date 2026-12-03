@@ -1,3 +1,6 @@
+// Pantalla para revisar las justificaciones de inasistencia de un curso: escucha en tiempo real
+// las solicitudes enviadas en cada sesión, permite filtrarlas o buscar por estudiante, y al aprobar
+// una excusa actualiza automáticamente la asistencia del alumno a 'justificada'.
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -35,6 +38,7 @@ class _RevisarJustificacionesScreenState
   final Color _colorFondo = const Color(0xFFF9F9FF);
   final Color _colorTarjetaClara = const Color(0xFFEEF0FF);
 
+  // Suscripciones en vivo a las sesiones y a las justificaciones de cada una
   StreamSubscription<QuerySnapshot<JsonMap>>? _subSesiones;
   final Map<String, StreamSubscription<QuerySnapshot<JsonMap>>>
   _subsJustificaciones = {};
@@ -131,6 +135,7 @@ class _RevisarJustificacionesScreenState
         );
   }
 
+  // Organiza los datos de una solicitud juntando la info del estudiante con la fecha y hora de la clase
   JsonMap _mapearJustificacion(
     String sesionId,
     QueryDocumentSnapshot<JsonMap> doc,
@@ -253,6 +258,7 @@ class _RevisarJustificacionesScreenState
     return '${partes[0][0]}${partes[1][0]}'.toUpperCase();
   }
 
+  // Junta todas las solicitudes de todas las sesiones en una sola lista ordenada de la más reciente a la más antigua
   List<JsonMap> get _todasLasJustificaciones {
     final List<JsonMap> lista = [];
     for (final item in _justificacionesPorSesion.values) {
@@ -271,6 +277,7 @@ class _RevisarJustificacionesScreenState
     );
   }
 
+  // Guarda la decisión del docente y, si aprueba, marca la asistencia del alumno como 'justificada'
   Future<void> _procesarJustificacion(JsonMap just, bool aprobar) async {
     final String claveUnica = just['claveUnica'] as String;
     if (_procesandoIds.contains(claveUnica)) return;
@@ -306,6 +313,7 @@ class _RevisarJustificacionesScreenState
         final String uidJustNorm = _normalizarId(just['uidEstudiante']);
         final String idJustNorm = _normalizarId(justificacionId);
 
+        // Reúne todos los posibles identificadores del alumno (cédula, código o UID) para encontrar su registro
         final Set<String> candidatosId = {};
         for (final posible in [
           justificacionId.trim(),
@@ -342,6 +350,7 @@ class _RevisarJustificacionesScreenState
           }
         }
 
+        // Actualiza la asistencia en la subcolección 'asistencias' o la crea si aún no existía
         bool encontroDocAsistencia = false;
         for (final String id in candidatosId) {
           final DocumentReference<JsonMap> asistRef = sesionRef
@@ -429,6 +438,7 @@ class _RevisarJustificacionesScreenState
     }
   }
 
+  // Dibuja la vista completa con contadores, buscador, filtros por estado y tarjetas de excusa
   @override
   Widget build(BuildContext context) {
     final List<JsonMap> todas = _todasLasJustificaciones;
@@ -589,6 +599,7 @@ class _RevisarJustificacionesScreenState
     );
   }
 
+  // Tres tarjetas superiores con el conteo de solicitudes pendientes, aprobadas y rechazadas
   Widget _construirContadores(int pendientes, int aprobadas, int rechazadas) {
     return Row(
       children: [
@@ -732,6 +743,7 @@ class _RevisarJustificacionesScreenState
     );
   }
 
+  // Tarjeta individual de cada excusa: muestra motivo, soporte adjunto y botones de aprobar/rechazar si sigue pendiente
   Widget _construirTarjetaJustificacion(JsonMap just) {
     final String claveUnica = just['claveUnica'] as String;
     final bool esPendiente = just['estado'] == 'Pendiente';

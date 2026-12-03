@@ -1,3 +1,6 @@
+// Pantalla para gestionar los estudiantes inscritos en un curso: permite cargar
+// listas masivas desde un archivo Excel (.xlsx), agregar, editar o eliminar alumnos
+// individualmente y sincronizar todos los cambios con Firebase.
 import 'package:flutter/material.dart';
 import 'package:file_picker/file_picker.dart' as fp;
 import 'package:cloud_firestore/cloud_firestore.dart';
@@ -70,6 +73,8 @@ class GestionarEstudiantes extends StatefulWidget {
 
 class _EstadoGestionarEstudiantes extends State<GestionarEstudiantes> {
   final Color _colorTema = const Color(0xFF00382A);
+
+  // Controla la animación de carga, si hay cambios pendientes por guardar y la lista en memoria
   bool _cargando = true;
   bool _sincronizado = true;
   String _nombreArchivo = 'Ningún archivo seleccionado';
@@ -86,6 +91,7 @@ class _EstadoGestionarEstudiantes extends State<GestionarEstudiantes> {
     }
   }
 
+  // Limpia espacios y quita el ".0" que a veces agrega Excel cuando lee documentos como números
   String _normalizarId(String valor) {
     final String limpio = valor.trim();
     if (limpio.isEmpty) return '';
@@ -98,6 +104,7 @@ class _EstadoGestionarEstudiantes extends State<GestionarEstudiantes> {
     return DateTime.now().millisecondsSinceEpoch.toString();
   }
 
+  // Trae los estudiantes ya inscritos en este curso y actualiza el contador total
   Future<void> _cargarEstudiantesDesdeFirestore() async {
     try {
       final snapshot = await FirebaseFirestore.instance
@@ -126,6 +133,7 @@ class _EstadoGestionarEstudiantes extends State<GestionarEstudiantes> {
     }
   }
 
+  // Guarda toda la lista actual en Firestore de una sola vez (agrega nuevos, borra quitados y actualiza el total)
   Future<void> _guardarCambiosEnFirestore() async {
     if (widget.cursoId == null) {
       _mostrarMensaje('Modo prueba: No hay ID de curso.');
@@ -158,6 +166,7 @@ class _EstadoGestionarEstudiantes extends State<GestionarEstudiantes> {
         );
       }
 
+      // Elimina de la base de datos a los estudiantes que ya no estén en la lista vigente
       for (final doc in snapshotExistente.docs) {
         if (!idsVigentes.contains(doc.id)) {
           batch.delete(doc.reference);
@@ -187,6 +196,7 @@ class _EstadoGestionarEstudiantes extends State<GestionarEstudiantes> {
     );
   }
 
+  // Ventana emergente para inscribir un estudiante manualmente y guardarlo directo en Firestore
   void _mostrarDialogoAgregarEstudiante() {
     final controllerNombre = TextEditingController();
     final controllerDocumento = TextEditingController();
@@ -321,6 +331,7 @@ class _EstadoGestionarEstudiantes extends State<GestionarEstudiantes> {
                         return;
                       }
 
+                      // Si escribieron solo el usuario sin @, completa el dominio @udla.edu.co
                       if (correo.isNotEmpty) {
                         if (!correo.contains('@')) {
                           correo += '@udla.edu.co';
@@ -419,6 +430,7 @@ class _EstadoGestionarEstudiantes extends State<GestionarEstudiantes> {
     );
   }
 
+  // Saca las dos primeras iniciales del nombre para mostrarlas en el avatar circular
   String _obtenerIniciales(String nombre) {
     final List<String> partes = nombre
         .trim()
@@ -433,6 +445,7 @@ class _EstadoGestionarEstudiantes extends State<GestionarEstudiantes> {
     return 'E';
   }
 
+  // Dibuja la pantalla con el encabezado del curso, la carga masiva, la lista y el botón guardar
   @override
   Widget build(BuildContext context) {
     return Scaffold(
@@ -496,6 +509,7 @@ class _EstadoGestionarEstudiantes extends State<GestionarEstudiantes> {
     );
   }
 
+  // Tarjeta superior con el grupo, nombre de la materia, salón, horario y total de inscritos
   Widget _construirTarjetaEncabezadoCurso() {
     return Container(
       padding: const EdgeInsets.all(14),
@@ -663,6 +677,7 @@ class _EstadoGestionarEstudiantes extends State<GestionarEstudiantes> {
     );
   }
 
+  // Tarjeta para importar estudiantes desde Excel y ver si la lista está sincronizada o pendiente
   Widget _construirTarjetaCargaMasiva() {
     return Container(
       padding: const EdgeInsets.all(14),
@@ -838,6 +853,7 @@ class _EstadoGestionarEstudiantes extends State<GestionarEstudiantes> {
     );
   }
 
+  // Lista visual de los estudiantes inscritos con botones rápidos para editar o borrar cada uno
   Widget _construirSeccionListaEstudiantes() {
     return Container(
       padding: const EdgeInsets.all(14),
@@ -1089,6 +1105,7 @@ class _EstadoGestionarEstudiantes extends State<GestionarEstudiantes> {
     );
   }
 
+  // Botones finales para vaciar el curso o subir toda la lista cargada a Firebase
   Widget _construirBotonGuardarCambios() {
     return Column(
       mainAxisSize: MainAxisSize.min,
@@ -1182,6 +1199,7 @@ class _EstadoGestionarEstudiantes extends State<GestionarEstudiantes> {
 
             if (nombre.isEmpty || documento.isEmpty) continue;
 
+            // Omite alumnos que ya estén inscritos en el curso o repetidos dentro del mismo Excel
             final bool existe =
                 _estudiantes.any(
                   (e) =>
@@ -1250,6 +1268,7 @@ class _EstadoGestionarEstudiantes extends State<GestionarEstudiantes> {
     }
   }
 
+  // Permite editar los datos de un alumno; si cambia su documento, reemplaza el registro anterior en Firestore
   void _mostrarDialogoEditarEstudiante(EstudianteModelo estudiante, int index) {
     final controllerNombre = TextEditingController(
       text: estudiante.nombreCompleto,
@@ -1482,6 +1501,7 @@ class _EstadoGestionarEstudiantes extends State<GestionarEstudiantes> {
     );
   }
 
+  // Ventana de seguridad que pide escribir "ELIMINAR" antes de borrar todos los alumnos del curso
   void _mostrarDialogoEliminarTodos() {
     if (_estudiantes.isEmpty) return;
 

@@ -12,8 +12,10 @@ class HomeDocente extends StatefulWidget {
   State<HomeDocente> createState() => _EstadoHomeDocente();
 }
 
+// Guarda la información que cambia en esta pantalla (qué día está tocando y las fechas de la semana)
 class _EstadoHomeDocente extends State<HomeDocente> {
-  int _diaSeleccionado = 0; // 0 = Lunes ... 6 = Domingo
+  int _diaSeleccionado = 0;
+
   final Color _colorTema = const Color(0xFF00382A);
 
   late DateTime _fechaLunesActual;
@@ -50,12 +52,14 @@ class _EstadoHomeDocente extends State<HomeDocente> {
     'Diciembre',
   ];
 
+  // Apenas abre la pantalla, calcula qué semana es hoy para marcar el día actual
   @override
   void initState() {
     super.initState();
     _calcularSemanaActual();
   }
 
+  // Busca el lunes de esta semana y selecciona el día de hoy automáticamente
   void _calcularSemanaActual() {
     final DateTime hoy = DateTime.now();
     final int diaSemana = hoy.weekday; // 1 = Lunes ... 7 = Domingo
@@ -68,10 +72,12 @@ class _EstadoHomeDocente extends State<HomeDocente> {
     _diaSeleccionado = diaSemana - 1;
   }
 
+  // Compara dos fechas para saber si caen exactamente el mismo día, mes y año
   bool _esMismaFecha(DateTime a, DateTime b) {
     return a.year == b.year && a.month == b.month && a.day == b.day;
   }
 
+  // Revisa si una clase guardada en la base de datos pertenece al día que el profesor está mirando
   bool _sesionCorrespondeAFecha(
     String sesionId,
     Map<String, dynamic> dataSesion,
@@ -116,6 +122,7 @@ class _EstadoHomeDocente extends State<HomeDocente> {
     return false;
   }
 
+  // Revisa el horario del curso y avisa si justo ahora el profesor está dentro de la hora de clase
   bool _estaEnClase(String horarioCurso) {
     final String rangoHorario = horarioCurso.split('(').first.trim();
     if (rangoHorario.isEmpty || !rangoHorario.contains('-')) return false;
@@ -138,6 +145,7 @@ class _EstadoHomeDocente extends State<HomeDocente> {
     }
   }
 
+  // Calcula cuántas horas dura cada clase según el horario configurado en el curso
   double _calcularDuracionHoras(Map<String, dynamic> datosCurso) {
     if (datosCurso['horasPorSesion'] is num &&
         (datosCurso['horasPorSesion'] as num) > 0) {
@@ -162,6 +170,7 @@ class _EstadoHomeDocente extends State<HomeDocente> {
     }
   }
 
+  // Convierte horas escritas como "2:30 PM" a números para poder comparar si ya empezó o terminó la clase
   double _convertirHoraADecimal(String horaStr) {
     final String textoLimpio = horaStr.trim().toUpperCase();
     final bool esPM = textoLimpio.contains('PM');
@@ -186,12 +195,14 @@ class _EstadoHomeDocente extends State<HomeDocente> {
     return hora + (minutos / 60.0);
   }
 
+  // lee los numeros sin que la app falle si el dato viene vacío o como texto
   int _leerEnteroSeguro(dynamic valor) {
     if (valor is num) return valor.toInt();
     if (valor is String) return int.tryParse(valor.trim()) ?? 0;
     return 0;
   }
 
+  // Abre la pantalla de clase en vivo (con QR y código) para el curso seleccionado
   void _abrirGestionClase({
     required String cursoId,
     required Map<String, dynamic> datosCurso,
@@ -214,6 +225,7 @@ class _EstadoHomeDocente extends State<HomeDocente> {
     );
   }
 
+  // Abre la pantalla para ver, agregar o quitar estudiantes de ese curso
   void _abrirGestionarEstudiantes({
     required String cursoId,
     required String titulo,
@@ -405,6 +417,7 @@ class _EstadoHomeDocente extends State<HomeDocente> {
     );
   }
 
+  // Dibuja toda la pantalla de inicio con su barra superior, datos del profe, calendario y cursos
   @override
   Widget build(BuildContext context) {
     return Scaffold(
@@ -473,6 +486,7 @@ class _EstadoHomeDocente extends State<HomeDocente> {
     );
   }
 
+  // Busca el nombre y el programa/departamento del profesor en la base de datos y los muestra arriba
   Widget _construirInfoDocente() {
     final usuarioActivo = FirebaseAuth.instance.currentUser;
     if (usuarioActivo == null) return const SizedBox.shrink();
@@ -597,6 +611,7 @@ class _EstadoHomeDocente extends State<HomeDocente> {
     );
   }
 
+  // Dibuja cada cuadrito individual de día en el calendario y lo pinta de verde si está seleccionado
   Widget _construirDiaCalendario(
     int indice,
     String diaSemana,
@@ -675,6 +690,7 @@ class _EstadoHomeDocente extends State<HomeDocente> {
     );
   }
 
+  // Se conecta en vivo a los cursos del profesor y filtra cuáles tocan el día seleccionado
   Widget _construirSeccionDinamicaCursos() {
     final usuario = FirebaseAuth.instance.currentUser;
     if (usuario == null) return const Text('Sin sesión activa.');
@@ -769,6 +785,7 @@ class _EstadoHomeDocente extends State<HomeDocente> {
     );
   }
 
+  //  total de estudiantes inscritos y total de horas de clase del día
   Widget _construirTarjetasResumen(String estudiantes, String horas) {
     final DateTime fechaSeleccionada = _fechaLunesActual.add(
       Duration(days: _diaSeleccionado),
@@ -880,6 +897,7 @@ class _EstadoHomeDocente extends State<HomeDocente> {
     );
   }
 
+  // Título de la sección de cursos y etiqueta que muestra cuántas sesiones hay ese día
   Widget _construirEncabezadoCursos(int cantidadCursos) {
     final DateTime fechaSeleccionada = _fechaLunesActual.add(
       Duration(days: _diaSeleccionado),
@@ -928,6 +946,7 @@ class _EstadoHomeDocente extends State<HomeDocente> {
     );
   }
 
+  // Revisa si cada curso del día está en vivo, ya finalizó o sigue pendiente, y muestra su tarjeta correspondiente
   Widget _construirListaCursosDinamica(List<QueryDocumentSnapshot> cursos) {
     if (cursos.isEmpty) {
       return Container(
@@ -1081,6 +1100,7 @@ class _EstadoHomeDocente extends State<HomeDocente> {
     );
   }
 
+  // Cuadro gris dentro de cada tarjeta que muestra el salón, el bloque y el horario de la materia
   Widget _construirCuadroInfo({
     required IconData icono1,
     required String label1,
@@ -1186,6 +1206,7 @@ class _EstadoHomeDocente extends State<HomeDocente> {
     );
   }
 
+  // borde verde cuando una clase está en curso o tiene asistencia abierta en vivo
   Widget _construirTarjetaActiva({
     required String cursoId,
     required Map<String, dynamic> datosCurso,
@@ -1396,6 +1417,7 @@ class _EstadoHomeDocente extends State<HomeDocente> {
     );
   }
 
+  // Cuenta en tiempo real cuántos estudiantes ya marcaron asistencia en la sesión activa
   Widget _construirProgresoAsistenciaVivo({
     required String cursoId,
     required String? sesionId,
@@ -1440,6 +1462,7 @@ class _EstadoHomeDocente extends State<HomeDocente> {
     );
   }
 
+  // Dibuja la barra verde de progreso y el porcentaje de estudiantes que ya asistieron
   Widget _construirBarraAsistencia({
     required int presentes,
     required int totalEstudiantes,

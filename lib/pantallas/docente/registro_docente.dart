@@ -1,3 +1,6 @@
+// Pantalla del Paso 1 del registro de docente: recoge datos personales e institucionales,
+// valida que el correo sea @udla.edu.co y que la contraseña sea segura, crea la cuenta
+// en Firebase, guarda el perfil como pendiente y envía el enlace de verificación.
 import 'package:flutter/material.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
@@ -32,6 +35,7 @@ class _EstadoRegistroDocente extends State<RegistroDocente> {
   final FocusNode _focoClave = FocusNode();
   final FocusNode _focoConfirmarClave = FocusNode();
 
+  // Mensajes de error individuales
   String? _errorNombre;
   String? _errorCorreo;
   String? _errorDepartamento;
@@ -56,6 +60,7 @@ class _EstadoRegistroDocente extends State<RegistroDocente> {
     'Derecho y Ciencias Políticas',
   ];
 
+  // Reglas en tiempo real para verificar la seguridad de la contraseña y el dominio @udla.edu.co
   bool get _tiene8Caracteres => _controladorClave.text.length >= 8;
   bool get _tieneMayuscula => _controladorClave.text.contains(RegExp(r'[A-Z]'));
   bool get _tieneNumero => _controladorClave.text.contains(RegExp(r'[0-9]'));
@@ -70,6 +75,7 @@ class _EstadoRegistroDocente extends State<RegistroDocente> {
     return RegExp(r'^[a-z0-9._\-+]+@udla\.edu\.co$').hasMatch(correo);
   }
 
+  // Libera la memoria de los campos y focos al salir de esta pantalla
   @override
   void dispose() {
     _controladorNombre.dispose();
@@ -89,6 +95,7 @@ class _EstadoRegistroDocente extends State<RegistroDocente> {
     super.dispose();
   }
 
+  // Valida todos los campos, crea el usuario en Firebase, guarda su perfil y pasa al Paso 2
   Future<void> _registrarDocente() async {
     final String documentoLimpio = _controladorDocumento.text.trim();
     final String telefonoLimpio = _controladorTelefono.text.trim().replaceAll(
@@ -132,6 +139,7 @@ class _EstadoRegistroDocente extends State<RegistroDocente> {
       _errorTerminos = !_terminosAceptados;
     });
 
+    // Busca el primer campo que tenga error para enfocarlo automáticamente
     FocusNode? primerFocoError;
     if (_errorNombre != null) primerFocoError ??= _focoNombre;
     if (_errorCorreo != null) primerFocoError ??= _focoCorreo;
@@ -164,6 +172,7 @@ class _EstadoRegistroDocente extends State<RegistroDocente> {
           .trim()
           .toLowerCase();
 
+      // Crea las credenciales de acceso y luego guarda los datos del perfil en Firestore
       final UserCredential credencial = await FirebaseAuth.instance
           .createUserWithEmailAndPassword(
             email: correoNormalizado,
@@ -211,6 +220,7 @@ class _EstadoRegistroDocente extends State<RegistroDocente> {
         );
       }
     } catch (_) {
+      // Si falló el guardado del perfil en Firestore, borra el usuario recién creado para no dejar cuentas a medias
       try {
         await usuarioCreado?.delete();
       } catch (_) {}
@@ -230,6 +240,7 @@ class _EstadoRegistroDocente extends State<RegistroDocente> {
     }
   }
 
+  // Dibuja el formulario completo dividido en tarjetas por sección
   @override
   Widget build(BuildContext context) {
     return Scaffold(
@@ -260,6 +271,7 @@ class _EstadoRegistroDocente extends State<RegistroDocente> {
     );
   }
 
+  // Barra superior con flecha para volver, título y el logo de Presente
   PreferredSizeWidget _construirAppBar() {
     return AppBar(
       backgroundColor: Colors.transparent,
@@ -303,6 +315,7 @@ class _EstadoRegistroDocente extends State<RegistroDocente> {
     );
   }
 
+  // Tarjeta superior que indica el Paso 1 de 2, la barra al 50% y el aviso institucional
   Widget _construirIndicadorPaso() {
     return Container(
       padding: const EdgeInsets.all(16),
@@ -404,6 +417,7 @@ class _EstadoRegistroDocente extends State<RegistroDocente> {
     );
   }
 
+  // Sección de nombre completo, correo @udla.edu.co y facultad o departamento
   Widget _construirSeccionCredenciales() {
     return _construirTarjeta(
       titulo: 'CREDENCIALES ACADÉMICAS',
@@ -439,6 +453,7 @@ class _EstadoRegistroDocente extends State<RegistroDocente> {
     );
   }
 
+  // Sección de contraseña, confirmación y lista visual de requisitos que se van marcando en verde
   Widget _construirSeccionSeguridad() {
     return _construirTarjeta(
       titulo: 'SEGURIDAD DE LA CUENTA',
@@ -505,6 +520,7 @@ class _EstadoRegistroDocente extends State<RegistroDocente> {
     );
   }
 
+  // Casilla obligatoria para aceptar el tratamiento de datos personales
   Widget _construirCheckboxTerminos() {
     return Row(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -554,6 +570,7 @@ class _EstadoRegistroDocente extends State<RegistroDocente> {
     );
   }
 
+  // Botón principal que dispara el registro y muestra un indicador mientras guarda
   Widget _construirBotonContinuar() {
     return SizedBox(
       width: double.infinity,
@@ -592,6 +609,7 @@ class _EstadoRegistroDocente extends State<RegistroDocente> {
     );
   }
 
+  // Enlace inferior por si el docente ya tiene cuenta y quiere volver al inicio de sesión
   Widget _construirEnlaceLogin() {
     return Center(
       child: GestureDetector(
@@ -615,6 +633,7 @@ class _EstadoRegistroDocente extends State<RegistroDocente> {
     );
   }
 
+  // Contenedor blanco reutilizable para agrupar cada sección del formulario
   Widget _construirTarjeta({
     required String titulo,
     required IconData icono,
@@ -706,6 +725,7 @@ class _EstadoRegistroDocente extends State<RegistroDocente> {
     );
   }
 
+  // Campo de correo con aviso visual que confirma en vivo si termina en @udla.edu.co
   Widget _construirCampoCorreo() {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -793,6 +813,7 @@ class _EstadoRegistroDocente extends State<RegistroDocente> {
     );
   }
 
+  // Lista desplegable para elegir la facultad o departamento académico
   Widget _construirDropdownDepartamento() {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -854,6 +875,7 @@ class _EstadoRegistroDocente extends State<RegistroDocente> {
     );
   }
 
+  // Campo combinado que permite elegir C.C., C.E. o Pasaporte y escribir el número
   Widget _construirCampoDocumento() {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -944,6 +966,7 @@ class _EstadoRegistroDocente extends State<RegistroDocente> {
     );
   }
 
+  // Campo de celular con el prefijo fijo de Colombia (co +57)
   Widget _construirCampoTelefono() {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -1016,6 +1039,7 @@ class _EstadoRegistroDocente extends State<RegistroDocente> {
     );
   }
 
+  // Campo de contraseña con botón de ojo para mostrar u ocultar lo escrito
   Widget _construirCampoClave(
     String etiqueta,
     TextEditingController controlador,
@@ -1080,6 +1104,7 @@ class _EstadoRegistroDocente extends State<RegistroDocente> {
     );
   }
 
+  // Cada fila de los requisitos de contraseña que cambia de círculo vacío a check verde
   Widget _construirRequisitoClave(String texto, bool cumplido) {
     return Padding(
       padding: const EdgeInsets.only(bottom: 4),

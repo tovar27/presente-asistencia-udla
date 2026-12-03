@@ -1,3 +1,6 @@
+// Pantalla de perfil del docente: muestra sus datos personales e institucionales,
+// el resumen de cursos, estudiantes y horas semanales, permite editar el celular,
+// activar o apagar las alertas de inicio de clase y cerrar sesión de forma segura.
 import 'package:flutter/material.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
@@ -13,6 +16,7 @@ class PerfilDocenteScreen extends StatefulWidget {
 }
 
 class _PerfilDocenteScreenState extends State<PerfilDocenteScreen> {
+  // Estado del interruptor de alertas y colores principales de la pantalla
   bool _alertasClase = true;
 
   final Color _colorPrimario = const Color(0xFF00382A);
@@ -21,6 +25,7 @@ class _PerfilDocenteScreenState extends State<PerfilDocenteScreen> {
 
   final User? _usuarioActual = FirebaseAuth.instance.currentUser;
 
+  // Datos personales y contadores que se llenan apenas carga la información de Firebase
   String _nombreDocente = 'Cargando...';
   String _correoDocente = '';
   String _documentoIdentidad = 'Cargando...';
@@ -39,6 +44,7 @@ class _PerfilDocenteScreenState extends State<PerfilDocenteScreen> {
     _cargarDatosDocenteDesdeFirestore();
   }
 
+  // Trae los datos del profesor desde Firebase y suma sus cursos, estudiantes y horas por semana
   Future<void> _cargarDatosDocenteDesdeFirestore() async {
     try {
       if (_usuarioActual != null) {
@@ -84,6 +90,7 @@ class _PerfilDocenteScreenState extends State<PerfilDocenteScreen> {
 
         cursosCount = cursosSnapshot.docs.length;
 
+        // Recorre cada materia del docente para contar los inscritos y calcular las horas semanales
         for (var cursoDoc in cursosSnapshot.docs) {
           final estudiantesSnapshot = await cursoDoc.reference
               .collection('estudiantes')
@@ -130,6 +137,7 @@ class _PerfilDocenteScreenState extends State<PerfilDocenteScreen> {
     });
   }
 
+  // Guarda en Firebase si el docente activó o desactivó el interruptor de alertas
   Future<void> _actualizarPreferencia(String campo, bool valor) async {
     if (_usuarioActual == null) return;
     try {
@@ -215,6 +223,7 @@ class _PerfilDocenteScreenState extends State<PerfilDocenteScreen> {
     );
   }
 
+  // Pide confirmación, apaga las alertas en segundo plano, cierra sesión y vuelve al inicio de sesión
   Future<void> _confirmarCerrarSesion(BuildContext context) async {
     final bool? confirmar = await showDialog<bool>(
       context: context,
@@ -275,6 +284,7 @@ class _PerfilDocenteScreenState extends State<PerfilDocenteScreen> {
     }
   }
 
+  // Muestra el círculo de carga al entrar y luego dibuja todas las secciones del perfil
   @override
   Widget build(BuildContext context) {
     return Scaffold(
@@ -302,6 +312,7 @@ class _PerfilDocenteScreenState extends State<PerfilDocenteScreen> {
     );
   }
 
+  // Barra superior con el título Mi Perfil y el logo de Presente a la derecha
   PreferredSizeWidget _construirAppBar() {
     return AppBar(
       backgroundColor: _colorFondo,
@@ -333,6 +344,7 @@ class _PerfilDocenteScreenState extends State<PerfilDocenteScreen> {
     );
   }
 
+  // Tarjeta verde principal con el avatar, nombre del profesor, departamento y correo
   Widget _construirTarjetaPrincipal() {
     return Container(
       padding: const EdgeInsets.all(20),
@@ -437,6 +449,7 @@ class _PerfilDocenteScreenState extends State<PerfilDocenteScreen> {
     );
   }
 
+  // Fila con los tres cuadros de resumen: cursos activos, estudiantes a cargo y horas semanales
   Widget _construirEstadisticas() {
     return Row(
       children: [
@@ -526,6 +539,7 @@ class _PerfilDocenteScreenState extends State<PerfilDocenteScreen> {
     );
   }
 
+  // Tarjeta blanca con documento de identidad, dominio institucional y departamento
   Widget _construirDatosInstitucionales() {
     return Container(
       padding: const EdgeInsets.all(16),
@@ -603,6 +617,7 @@ class _PerfilDocenteScreenState extends State<PerfilDocenteScreen> {
     );
   }
 
+  // Tarjeta blanca con el número de celular (con opción Editar) y correo verificado
   Widget _construirDatosContacto() {
     return Container(
       padding: const EdgeInsets.all(16),
@@ -681,6 +696,7 @@ class _PerfilDocenteScreenState extends State<PerfilDocenteScreen> {
     );
   }
 
+  // Fila reutilizable para mostrar un ícono, etiqueta gris y el dato principal del docente
   Widget _itemDato(
     IconData icono,
     String titulo,
@@ -742,6 +758,7 @@ class _PerfilDocenteScreenState extends State<PerfilDocenteScreen> {
     );
   }
 
+  // Tarjeta con el interruptor para activar o apagar las alertas cuando empieza una clase
   Widget _construirPreferencias() {
     return Container(
       padding: const EdgeInsets.all(16),
@@ -814,6 +831,7 @@ class _PerfilDocenteScreenState extends State<PerfilDocenteScreen> {
     );
   }
 
+  // Botón inferior verde para salir de la cuenta institucional
   Widget _construirBotonCerrarSesion(BuildContext context) {
     return SizedBox(
       width: double.infinity,

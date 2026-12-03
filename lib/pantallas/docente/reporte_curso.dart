@@ -1,3 +1,6 @@
+// Pantalla de reporte semestral de un curso: calcula las horas asistidas e inasistencias
+// de cada estudiante sobre las sesiones ya finalizadas, evalúa la regla del 80% de permanencia
+// (Cumple, Riesgo o Reprobada) y permite exportar el listado completo a un archivo Excel (.xlsx).
 import 'dart:io';
 
 import 'package:cloud_firestore/cloud_firestore.dart';
@@ -28,6 +31,7 @@ class _ReporteCursoScreenState extends State<ReporteCursoScreen> {
   List<JsonMap> _todosLosEstudiantes = [];
   List<JsonMap> _estudiantesFiltrados = [];
 
+  // Variables con los totales y promedios generales del curso
   bool _cargando = true;
   int _totalHorasCurso = 36;
   int _totalMatriculados = 0;
@@ -48,12 +52,14 @@ class _ReporteCursoScreenState extends State<ReporteCursoScreen> {
     super.dispose();
   }
 
+  // Limpia espacios y quita decimales ".0" para comparar documentos e identificadores sin fallos
   String _normalizarId(dynamic valor) {
     final String limpio = (valor ?? '').toString().trim();
     if (limpio.isEmpty) return '';
     return limpio.replaceAll(RegExp(r'\.0+$'), '');
   }
 
+  // Determina cuántas horas dura cada clase del curso (desde el campo guardado o desde el texto del horario)
   int _obtenerHorasPorSesionCurso(JsonMap? cursoData) {
     if (cursoData == null) return 2;
     final dynamic horasRaw = cursoData['horasPorSesion'];
@@ -75,6 +81,7 @@ class _ReporteCursoScreenState extends State<ReporteCursoScreen> {
     return 2;
   }
 
+  // Crea un archivo Excel con los resultados de todos los estudiantes y abre el menú para compartirlo
   Future<void> _exportarAExcel() async {
     try {
       ScaffoldMessenger.of(context).showSnackBar(
@@ -141,6 +148,7 @@ class _ReporteCursoScreenState extends State<ReporteCursoScreen> {
     }
   }
 
+  // Consulta el curso, sus estudiantes y sus sesiones finalizadas para calcular porcentajes y estados
   Future<void> _cargarDatosDesdeFirebase() async {
     if (mounted) {
       setState(() => _cargando = true);
@@ -201,6 +209,7 @@ class _ReporteCursoScreenState extends State<ReporteCursoScreen> {
 
       final List<_InfoSesionProcesada> sesionesEvaluables = [];
 
+      // Unifica los estados de asistencia de cada clase buscando tanto en el mapa resumen como en la subcolección
       for (int i = 0; i < docsSesionesValidas.length; i++) {
         final sesionDoc = docsSesionesValidas[i];
         final JsonMap sesionData = sesionDoc.data();
@@ -263,6 +272,7 @@ class _ReporteCursoScreenState extends State<ReporteCursoScreen> {
       }
 
       final List<JsonMap> listaTemporal = [];
+      // El reglamento permite máximo el 20% de fallas sobre el total de horas del semestre
       final double maxFallasPermitidas = totalHorasCurso * 0.2;
 
       double sumaPorcentajes = 0.0;
@@ -316,6 +326,7 @@ class _ReporteCursoScreenState extends State<ReporteCursoScreen> {
             }
           }
 
+          // Cuenta como asistida si estuvo presente, llegó tarde o tiene justificación aprobada
           final bool asistioOJustifico =
               estadoEnClase == 'presente' ||
               estadoEnClase == 'retardo' ||
@@ -342,6 +353,7 @@ class _ReporteCursoScreenState extends State<ReporteCursoScreen> {
         Color colorEstado;
         String textoProgreso;
 
+        // Clasifica al estudiante según sus horas perdidas: Reprobada (>20%), Riesgo (cerca del límite) o Cumple
         if (fallasHoras > maxFallasPermitidas) {
           estado = 'Reprobada';
           colorEstado = Colors.red;
@@ -418,6 +430,7 @@ class _ReporteCursoScreenState extends State<ReporteCursoScreen> {
     });
   }
 
+  // Dibuja el resumen del curso, la gráfica circular del promedio, el botón de Excel y la lista de alumnos
   @override
   Widget build(BuildContext context) {
     final int horasMinimasRequeridas = (_totalHorasCurso * 0.8).ceil();
@@ -814,6 +827,7 @@ class _ReporteCursoScreenState extends State<ReporteCursoScreen> {
     );
   }
 
+  // Tarjeta individual de cada alumno con su documento, etiqueta de estado y horas cumplidas
   Widget _construirTarjetaEstudiante({
     required String nombre,
     required String id,
@@ -960,6 +974,7 @@ class _ReporteCursoScreenState extends State<ReporteCursoScreen> {
   }
 }
 
+// Clase auxiliar que agrupa la duración y los registros de asistencia de una clase evaluada
 class _InfoSesionProcesada {
   final int duracionHoras;
   final Map<String, String> estadosPorId;

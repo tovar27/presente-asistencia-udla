@@ -1,3 +1,6 @@
+// Pantalla de consulta de reportes y excusas por curso: muestra los cursos del docente
+// en tiempo real, permite buscar por materia o grupo, contabiliza las justificaciones pendientes
+// en cada sesión y da acceso directo al reporte semestral o a la revisión de excusas.
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -24,6 +27,7 @@ class _ListaCursosReporteState extends State<ListaCursosReporte> {
   final Color _colorFondo = const Color(0xFFF9F9FF);
   final Color _colorTarjetaClara = const Color(0xFFEEF0FF);
 
+  // Flujo en tiempo real con los cursos asignados al docente autenticado
   Stream<QuerySnapshot<JsonMap>>? _streamCursos;
 
   @override
@@ -44,6 +48,7 @@ class _ListaCursosReporteState extends State<ListaCursosReporte> {
     super.dispose();
   }
 
+  // Dibuja la lista de cursos filtrada por búsqueda y muestra un aviso si no hay resultados
   @override
   Widget build(BuildContext context) {
     return Scaffold(
@@ -175,6 +180,7 @@ class _ListaCursosReporteState extends State<ListaCursosReporte> {
     );
   }
 
+  // Encabezado con el botón de retroceso y la tarjeta de resumen de cursos registrados
   Widget _construirCabecera(int totalCursos) {
     final bool puedeVolver = Navigator.canPop(context);
 
@@ -301,6 +307,7 @@ class _ListaCursosReporteState extends State<ListaCursosReporte> {
   }
 }
 
+// Tarjeta de cada curso que escucha en tiempo real las excusas pendientes en todas sus sesiones
 class _TarjetaCursoReporteItem extends StatefulWidget {
   final DocumentSnapshot<JsonMap> doc;
   final Color colorPrimario;
@@ -333,6 +340,7 @@ class _TarjetaCursoReporteItemState extends State<_TarjetaCursoReporteItem> {
     _escucharPendientes();
   }
 
+  // Si cambia el curso asignado a la tarjeta, reinicia los oyentes de sesiones y excusas
   @override
   void didUpdateWidget(covariant _TarjetaCursoReporteItem oldWidget) {
     super.didUpdateWidget(oldWidget);
@@ -357,6 +365,7 @@ class _TarjetaCursoReporteItemState extends State<_TarjetaCursoReporteItem> {
     _subsJustificaciones.clear();
   }
 
+  // Vigila las sesiones del curso y cuenta cuántas justificaciones están en estado 'pendiente'
   void _escucharPendientes() {
     _subSesiones = FirebaseFirestore.instance
         .collection('cursos')
@@ -411,6 +420,7 @@ class _TarjetaCursoReporteItemState extends State<_TarjetaCursoReporteItem> {
         });
   }
 
+  // Dibuja la información del curso, la insignia de excusas pendientes y los botones para abrir reporte o excusas
   @override
   Widget build(BuildContext context) {
     final JsonMap data = widget.doc.data() ?? {};

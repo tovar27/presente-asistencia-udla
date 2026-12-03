@@ -1,3 +1,6 @@
+// Pantalla final del llamado a lista manual: muestra una cuadrícula rápida de todos los
+// estudiantes para corregir estados con toque corto o toque largo, filtrar por categoría
+// y consolidar definitivamente la asistencia de la sesión en Firestore.
 import 'package:flutter/material.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 
@@ -43,6 +46,7 @@ class _ResumenAsistenciaScreenState extends State<ResumenAsistenciaScreen> {
     }
   }
 
+  // Alterna rápidamente entre Presente y Ausente al tocar el avatar de un estudiante
   void _toqueCorto(String id) {
     setState(() {
       if (_estadoAsistencia[id] == 'Presente') {
@@ -53,6 +57,7 @@ class _ResumenAsistenciaScreenState extends State<ResumenAsistenciaScreen> {
     });
   }
 
+  // Abre un menú inferior al mantener presionado un estudiante para elegir Presente, Ausente o Tarde
   void _mostrarMenuAvanzado(String id, String nombre) {
     showModalBottomSheet(
       context: context,
@@ -129,6 +134,7 @@ class _ResumenAsistenciaScreenState extends State<ResumenAsistenciaScreen> {
     );
   }
 
+  // Guarda el registro definitivo, actualiza los totales de la clase, marca la sesión como finalizada y vuelve al inicio
   Future<void> _guardarYConsolidar() async {
     setState(() => _isSaving = true);
     try {
@@ -173,6 +179,7 @@ class _ResumenAsistenciaScreenState extends State<ResumenAsistenciaScreen> {
     }
   }
 
+  // Dibuja el resumen con contadores, filtros, la cuadrícula de estudiantes y los botones inferiores
   @override
   Widget build(BuildContext context) {
     int presentes = _estadoAsistencia.values
@@ -395,6 +402,7 @@ class _ResumenAsistenciaScreenState extends State<ResumenAsistenciaScreen> {
                           ),
                         ),
                         const SizedBox(height: 16),
+                        // Filtra la lista según la pestaña elegida y dibuja 5 avatares por fila
                         Builder(
                           builder: (context) {
                             List<JsonMap> estudiantesFiltrados = widget
@@ -702,6 +710,7 @@ class _ResumenAsistenciaScreenState extends State<ResumenAsistenciaScreen> {
     );
   }
 
+  // Funciones auxiliares que asignan color e ícono según el estado de cada estudiante
   Color _getColorFondo(String estado) {
     switch (estado) {
       case 'Presente':

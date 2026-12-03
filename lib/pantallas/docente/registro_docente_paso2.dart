@@ -1,3 +1,6 @@
+// Pantalla del Paso 2 del registro de docente: revisa automáticamente cada 3 segundos
+// si el profesor ya confirmó su correo, permite reenviar el enlace tras 60 segundos
+// y activa su cuenta en Firestore para darle acceso inmediato a la aplicación.
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -19,6 +22,7 @@ class RegistroDocentePaso2 extends StatefulWidget {
 class _EstadoRegistroDocentePaso2 extends State<RegistroDocentePaso2> {
   static const Color _colorDocente = Color(0xFF00382A);
 
+  // Relojes y estados para vigilar la verificación del correo y la espera de 60s para reenviar
   Timer? _temporizadorVerificacion;
   Timer? _temporizadorReenvio;
   bool _correoVerificado = false;
@@ -27,12 +31,12 @@ class _EstadoRegistroDocentePaso2 extends State<RegistroDocentePaso2> {
   int _segundosRestantesReenvio = 60;
   bool _puedeReenviar = false;
 
+  // Arranca la cuenta regresiva de 60s y revisa cada 3 segundos si ya confirmaron el correo
   @override
   void initState() {
     super.initState();
     _iniciarTemporizadorReenvio();
 
-    // Sondea cada 3 segundos el estado de emailVerified en Firebase Auth.
     _temporizadorVerificacion = Timer.periodic(
       const Duration(seconds: 3),
       (_) => _comprobarVerificacionCorreo(),
@@ -46,6 +50,7 @@ class _EstadoRegistroDocentePaso2 extends State<RegistroDocentePaso2> {
     super.dispose();
   }
 
+  // Reinicia el contador de 60 segundos antes de volver a habilitar el botón de reenvío
   void _iniciarTemporizadorReenvio() {
     _temporizadorReenvio?.cancel();
     setState(() {
@@ -67,8 +72,9 @@ class _EstadoRegistroDocentePaso2 extends State<RegistroDocentePaso2> {
     });
   }
 
-  /// Evita llamadas simultáneas a reload() entre el temporizador y el botón manual.
+  // Consulta a Firebase si ya hicieron clic en el enlace; si es así, activa la cuenta y entra a la app
   Future<void> _comprobarVerificacionCorreo() async {
+    // Evita que el reloj automático y el botón manual consulten al mismo tiempo
     if (_sondeoEnCurso || _correoVerificado) return;
     _sondeoEnCurso = true;
 
@@ -89,6 +95,7 @@ class _EstadoRegistroDocentePaso2 extends State<RegistroDocentePaso2> {
           _estaVerificando = true;
         });
 
+        // Cambia el estado del docente a 'activo' y guarda la sesión iniciada en el dispositivo
         await FirebaseFirestore.instance
             .collection('usuarios')
             .doc(usuarioActual.uid)
@@ -117,6 +124,7 @@ class _EstadoRegistroDocentePaso2 extends State<RegistroDocentePaso2> {
     }
   }
 
+  // Envía un nuevo correo de verificación cuando termina la espera de 60 segundos
   Future<void> _reenviarEnlace() async {
     if (!_puedeReenviar) return;
     final User? usuarioActual = FirebaseAuth.instance.currentUser;
@@ -147,6 +155,7 @@ class _EstadoRegistroDocentePaso2 extends State<RegistroDocentePaso2> {
     }
   }
 
+  // Revisa al instante cuando el docente presiona el botón "Ya hice clic en el enlace"
   Future<void> _verificacionManual() async {
     setState(() => _estaVerificando = true);
     await _comprobarVerificacionCorreo();
@@ -163,6 +172,7 @@ class _EstadoRegistroDocentePaso2 extends State<RegistroDocentePaso2> {
     }
   }
 
+  // Dibuja la pantalla de espera con el correo ingresado, el contador de reenvío y los botones
   @override
   Widget build(BuildContext context) {
     return Scaffold(
