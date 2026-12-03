@@ -1,22 +1,21 @@
+// Servicio encargado de guardar y consultar en el almacenamiento local del dispositivo
+// si el usuario marcó la opción de mantener su sesión iniciada al cerrar y volver a abrir la app.
 import 'dart:io';
 
 import 'package:flutter/foundation.dart';
 import 'package:path_provider/path_provider.dart';
 
-/// Gestiona en almacenamiento local si la sesión de Firebase Auth debe
-/// mantenerse activa entre reinicios de la aplicación, usando path_provider
-/// para no depender de paquetes externos adicionales.
 class PreferenciasSesion {
   static const String _nombreArchivo = 'presente_recordar_sesion.flag';
   static bool _cacheWeb = true;
 
+  // Obtiene la ruta del archivo local donde se guarda la preferencia de sesión
   static Future<File> _obtenerArchivo() async {
     final Directory directorio = await getApplicationDocumentsDirectory();
     return File('${directorio.path}/$_nombreArchivo');
   }
 
-  /// Guarda la elección del checkbox "Recordar sesión" tras iniciar sesión
-  /// o completar la verificación de cuenta.
+  // Guarda si el usuario eligió recordar su sesión al iniciar sesión o verificar su correo
   static Future<void> guardarRecordarSesion(bool recordar) async {
     if (kIsWeb) {
       _cacheWeb = recordar;
@@ -26,12 +25,11 @@ class PreferenciasSesion {
       final File archivo = await _obtenerArchivo();
       await archivo.writeAsString(recordar ? '1' : '0', flush: true);
     } catch (_) {
-      // Si el sistema de archivos no responde, no bloqueamos el flujo de acceso.
+      // Si el sistema de archivos no responde, no bloquea el flujo de acceso
     }
   }
 
-  /// Retorna true si la sesión persistida en FirebaseAuth debe conservarse
-  /// al abrir la aplicación en frío.
+  // Devuelve verdadero si la sesión guardada debe mantenerse activa al abrir la aplicación
   static Future<bool> debeRecordarSesion() async {
     if (kIsWeb) return _cacheWeb;
     try {

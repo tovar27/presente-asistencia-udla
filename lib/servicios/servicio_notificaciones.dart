@@ -1,3 +1,6 @@
+// Servicio centralizado de notificaciones locales y Firebase Cloud Messaging (FCM):
+// gestiona permisos, tokens del dispositivo, avisos en tiempo real cuando un docente
+// inicia una clase y recordatorios automáticos para docentes según su horario.
 import 'dart:async';
 
 import 'package:flutter/foundation.dart';
@@ -14,6 +17,7 @@ class ServicioNotificaciones {
   final FlutterLocalNotificationsPlugin _localNotifications =
       FlutterLocalNotificationsPlugin();
 
+  // Canal de notificaciones en Android para alertas de clases activas
   static const AndroidNotificationChannel _canalClases =
       AndroidNotificationChannel(
         'presente_clases_activas',
@@ -27,13 +31,13 @@ class ServicioNotificaciones {
   bool _inicializando = false;
   void Function(Map<String, dynamic> data)? _alAbrirNotificacion;
 
-  // Suscripciones módulo Estudiante
+  // Suscripciones en tiempo real para el módulo de estudiante
   StreamSubscription<DocumentSnapshot>? _subUsuarioEstudiante;
   StreamSubscription<QuerySnapshot>? _subInscripciones;
   final Map<String, StreamSubscription<QuerySnapshot>> _subsSesiones = {};
   final Set<String> _sesionesNotificadas = {};
 
-  // Suscripciones módulo Docente (solo recordatorio de inicio de clase)
+  // Suscripciones y temporizador para el módulo de docente
   StreamSubscription<DocumentSnapshot>? _subUsuarioDocente;
   StreamSubscription<QuerySnapshot>? _subCursosDocente;
   Timer? _timerHorarioDocente;
@@ -41,6 +45,7 @@ class ServicioNotificaciones {
   final Set<String> _recordatoriosClaseEnviados = {};
   bool _docenteAlertasClase = true;
 
+  // Configura los canales locales, solicita permisos y registra los manejadores de mensajes
   Future<void> inicializar({
     void Function(Map<String, dynamic> data)? alAbrirNotificacion,
   }) async {
@@ -125,10 +130,9 @@ class ServicioNotificaciones {
     }
   }
 
-  // ===========================================================================
-  // ESCUCHA EN TIEMPO REAL - MÓDULO ESTUDIANTE
-  // ===========================================================================
+  // Escucha en tiempo real para avisar al estudiante cuando se activa una sesión
 
+  // Verifica las preferencias del estudiante y comienza a observar sus cursos inscritos
   void iniciarEscuchaEstudiante() {
     if (kIsWeb) return;
     detenerEscuchaEstudiante();
@@ -159,6 +163,7 @@ class ServicioNotificaciones {
         }, onError: (e) => debugPrint('Error escucha usuario estudiante: $e'));
   }
 
+  // Observa las materias del estudiante para suscribirse a las sesiones de cada curso
   void _escucharCursosInscritos(String documento) {
     _subInscripciones?.cancel();
     _subInscripciones = FirebaseFirestore.instance
@@ -188,6 +193,7 @@ class ServicioNotificaciones {
         }, onError: (e) => debugPrint('Error escucha inscripciones: $e'));
   }
 
+  // Detecta nuevas sesiones activas en un curso y lanza una notificación local
   void _suscribirSesionesCurso(DocumentReference refCurso) {
     bool primeraCarga = true;
 
@@ -243,6 +249,7 @@ class ServicioNotificaciones {
         }, onError: (e) => debugPrint('Error escucha sesiones curso: $e'));
   }
 
+  // Cancela las suscripciones activas del estudiante al cerrar sesión o desactivar alertas
   void _limpiarSuscripcionesCursosEstudiante() {
     _subInscripciones?.cancel();
     _subInscripciones = null;
@@ -259,10 +266,9 @@ class ServicioNotificaciones {
     _sesionesNotificadas.clear();
   }
 
-  // ===========================================================================
-  // ESCUCHA EN TIEMPO REAL - MÓDULO DOCENTE (HORARIO DE INICIO DE CLASE)
-  // ===========================================================================
+  // Escucha en tiempo real para recordar al docente el inicio de sus clases programadas
 
+  // Activa la vigilancia de horarios si el docente tiene habilitadas las alertas de clase
   void iniciarEscuchaDocente() {
     if (kIsWeb) return;
     detenerEscuchaDocente();
@@ -294,6 +300,7 @@ class ServicioNotificaciones {
         }, onError: (e) => debugPrint('Error escucha usuario docente: $e'));
   }
 
+  // Mantiene en memoria los cursos asignados al docente actual
   void _asegurarEscuchaCursosDocente(String docenteUid) {
     if (_subCursosDocente != null) return;
 
@@ -309,6 +316,7 @@ class ServicioNotificaciones {
         }, onError: (e) => debugPrint('Error escucha cursos docente: $e'));
   }
 
+  // Revisa cada minuto si alguna clase del docente ya comenzó sin abrir registro
   void _iniciarTemporizadorHorarioDocente() {
     if (_timerHorarioDocente != null && _timerHorarioDocente!.isActive) return;
 
@@ -324,6 +332,7 @@ class ServicioNotificaciones {
     );
   }
 
+  // Comprueba si toca clase hoy y envía un recordatorio si aún no se ha abierto sesión
   Future<void> _verificarClasesSinIniciarDocente() async {
     if (!_docenteAlertasClase || _cursosDocenteCache.isEmpty) return;
 
@@ -410,6 +419,7 @@ class ServicioNotificaciones {
     }
   }
 
+  // Libera el temporizador y las consultas activas del docente
   void _limpiarRecursosDocente() {
     _subCursosDocente?.cancel();
     _subCursosDocente = null;
@@ -425,10 +435,9 @@ class ServicioNotificaciones {
     _recordatoriosClaseEnviados.clear();
   }
 
-  // ===========================================================================
-  // UTILIDADES DE HORARIO, TOKENS Y NOTIFICACIONES LOCALES
-  // ===========================================================================
+  // Utilidades para interpretar horarios, sincronizar tokens FCM y mostrar alertas
 
+  // Busca si el curso tiene clase programada hoy y devuelve su hora de inicio
   DateTime? _obtenerHoraInicioHoy(
     Map<String, dynamic> cursoData,
     DateTime ahora,
@@ -470,6 +479,7 @@ class ServicioNotificaciones {
     return null;
   }
 
+  // Convierte textos de días y horas en formato de 12 o 24 horas a objetos DateTime
   bool _diaCoincideConHoy(dynamic rawDia, int diaHoy) {
     if (rawDia is int) return rawDia == diaHoy;
 
@@ -528,6 +538,7 @@ class ServicioNotificaciones {
     );
   }
 
+  // Obtiene el token FCM del dispositivo y lo guarda en el perfil del usuario en Firestore
   Future<void> _sincronizarTokenUsuarioActual() async {
     if (kIsWeb) return;
     final User? usuario = FirebaseAuth.instance.currentUser;
@@ -562,6 +573,7 @@ class ServicioNotificaciones {
     }
   }
 
+  // Muestra la notificación local en el dispositivo y codifica sus datos de navegación
   Future<void> mostrarNotificacion({
     required String titulo,
     required String cuerpo,

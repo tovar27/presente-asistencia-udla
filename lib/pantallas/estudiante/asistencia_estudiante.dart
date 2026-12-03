@@ -1,3 +1,6 @@
+// Pantalla de registro de asistencia para el estudiante: detecta si tiene una clase
+// activa o pausada, permite ingresar el token numérico de 6 dígitos del docente o abrir
+// el escáner QR de respaldo, muestra el estado de tolerancia y sus últimas 3 sesiones.
 import 'dart:async';
 
 import 'package:cloud_firestore/cloud_firestore.dart';
@@ -32,6 +35,7 @@ class _EstadoAsistenciaEstudiante extends State<AsistenciaEstudiante> {
   static const Color _colorVerdeOscuro = Color(0xFF004D36);
   static const Color _colorFondo = Color(0xFFF6F7FA);
 
+  // Usuario autenticado y controladores para las 6 casillas individuales del token
   final User? _usuarioActual = FirebaseAuth.instance.currentUser;
   final List<TextEditingController> _controladoresOtp = List.generate(
     6,
@@ -39,11 +43,13 @@ class _EstadoAsistenciaEstudiante extends State<AsistenciaEstudiante> {
   );
   final List<FocusNode> _nodosOtp = List.generate(6, (_) => FocusNode());
 
+  // Documento del estudiante usado para cruzar inscripciones y asistencias en Firestore
   String _documentoEstudiante = '';
   bool _cargandoPerfil = true;
   bool _validandoToken = false;
   Timer? _relojTimer;
 
+  // Carga el documento del perfil y refresca la vista cada 20 segundos para actualizar tiempos
   @override
   void initState() {
     super.initState();
@@ -71,6 +77,7 @@ class _EstadoAsistenciaEstudiante extends State<AsistenciaEstudiante> {
     super.dispose();
   }
 
+  // Consulta el documento de identidad del estudiante desde su perfil en Firestore
   Future<void> _cargarDocumentoEstudiante() async {
     if (_usuarioActual == null) {
       if (mounted) setState(() => _cargandoPerfil = false);
@@ -97,6 +104,7 @@ class _EstadoAsistenciaEstudiante extends State<AsistenciaEstudiante> {
     }
   }
 
+  // Formatea fechas y horas en formato legible de 12 horas para el historial y tolerancia
   String _formatearHora12h(DateTime fecha) {
     final int hora24 = fecha.hour;
     final String periodo = hora24 >= 12 ? 'PM' : 'AM';
@@ -125,6 +133,7 @@ class _EstadoAsistenciaEstudiante extends State<AsistenciaEstudiante> {
     return '$dia $mes • ${_formatearHora12h(fecha)}';
   }
 
+  // Une los 6 dígitos ingresados en las casillas o las limpia tras validar
   String _obtenerTokenIngresado() {
     return _controladoresOtp.map((c) => c.text.trim()).join();
   }
@@ -135,6 +144,7 @@ class _EstadoAsistenciaEstudiante extends State<AsistenciaEstudiante> {
     }
   }
 
+  // Gestiona el avance automático entre casillas y el pegado completo de los 6 dígitos
   void _onCambioDigitoOtp(int index, String valor) {
     final String soloDigitos = valor.replaceAll(RegExp(r'[^0-9]'), '');
 
@@ -165,6 +175,7 @@ class _EstadoAsistenciaEstudiante extends State<AsistenciaEstudiante> {
     }
   }
 
+  // Envía el token de 6 dígitos al servicio de asistencia para registrar la marcación
   Future<void> _validarTokenDocente({
     required String cursoId,
     required String sesionId,
@@ -278,6 +289,7 @@ class _EstadoAsistenciaEstudiante extends State<AsistenciaEstudiante> {
     );
   }
 
+  // Decide si muestra una sesión específica o busca automáticamente una clase activa del estudiante
   Widget _construirContenido() {
     if (_documentoEstudiante.isEmpty) {
       return _construirPantallaSinClase(
@@ -331,6 +343,7 @@ class _EstadoAsistenciaEstudiante extends State<AsistenciaEstudiante> {
     );
   }
 
+  // Escucha en tiempo real los datos del curso, la sesión activa y si el estudiante ya marcó
   Widget _construirVistaParaCursoYSesion({
     required String cursoId,
     required String sesionId,
@@ -427,6 +440,7 @@ class _EstadoAsistenciaEstudiante extends State<AsistenciaEstudiante> {
     );
   }
 
+  // Muestra la etiqueta del rol estudiante y si la sesión está en vivo o pausada
   Widget _construirFilaRolYEstado(Map<String, dynamic> datosSesion) {
     final String estado = (datosSesion['estado'] ?? '')
         .toString()
@@ -470,6 +484,7 @@ class _EstadoAsistenciaEstudiante extends State<AsistenciaEstudiante> {
     );
   }
 
+  // Tarjeta principal con datos de la materia, acceso al escáner QR y casillas del token
   Widget _construirTarjetaPrincipalToken({
     required String cursoId,
     required String sesionId,
@@ -753,6 +768,7 @@ class _EstadoAsistenciaEstudiante extends State<AsistenciaEstudiante> {
     );
   }
 
+  // Informa el límite de tolerancia o confirma si la asistencia quedó a tiempo o con retardo
   Widget _construirTarjetaEstadoYTolerancia({
     required Map<String, dynamic> datosSesion,
     required bool yaRegistrado,
@@ -932,6 +948,7 @@ class _EstadoAsistenciaEstudiante extends State<AsistenciaEstudiante> {
     );
   }
 
+  // Lista las 3 asistencias más recientes del estudiante y enlaza al historial completo
   Widget _construirTarjetaUltimasSesiones() {
     return Container(
       padding: const EdgeInsets.all(16),
@@ -1036,6 +1053,7 @@ class _EstadoAsistenciaEstudiante extends State<AsistenciaEstudiante> {
     );
   }
 
+  // Extrae la fecha de marcación y construye cada fila del resumen de últimas sesiones
   DateTime _extraerFechaAsistencia(QueryDocumentSnapshot doc) {
     final Map<String, dynamic> data =
         (doc.data() as Map<String, dynamic>?) ?? {};
@@ -1155,6 +1173,7 @@ class _EstadoAsistenciaEstudiante extends State<AsistenciaEstudiante> {
     );
   }
 
+  // Mensaje informativo cuando el estudiante no tiene cursos o sesiones activas en curso
   Widget _construirPantallaSinClase({
     required String titulo,
     required String subtitulo,
@@ -1219,6 +1238,7 @@ class _EstadoAsistenciaEstudiante extends State<AsistenciaEstudiante> {
   }
 }
 
+// Recorre las inscripciones del estudiante hasta encontrar una sesión abierta, activa o pausada
 class _BuscadorSesionActiva extends StatelessWidget {
   final List<QueryDocumentSnapshot> inscripciones;
   final Widget Function(String cursoId, String sesionId) construirConSesion;

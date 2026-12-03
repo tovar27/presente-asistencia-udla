@@ -1,3 +1,5 @@
+// Pantalla de escaneo QR para el estudiante: utiliza la cámara del dispositivo para leer
+// el código proyectado en clase, valida la asistencia y ofrece ingreso manual por token.
 import 'package:flutter/material.dart';
 import 'package:mobile_scanner/mobile_scanner.dart';
 
@@ -26,16 +28,19 @@ class _EstadoEscanerQrEstudiante extends State<EscanerQrEstudiante> {
   static const Color _colorEstudiante = Color(0xFFB02A37);
   static const Color _colorVerdeOscuro = Color(0xFF0F5132);
 
+  // Controlador de la cámara y estados para evitar lecturas duplicadas o manejar la linterna
   final MobileScannerController _camaraController = MobileScannerController();
   bool _procesando = false;
   bool _linternaEncendida = false;
 
+  // Libera los recursos de la cámara al salir de la pantalla
   @override
   void dispose() {
     _camaraController.dispose();
     super.dispose();
   }
 
+  // Convierte la hora de registro al formato de 12 horas con AM o PM
   String _formatearHora12h(DateTime fecha) {
     final int hora24 = fecha.hour;
     final String periodo = hora24 >= 12 ? 'PM' : 'AM';
@@ -44,6 +49,7 @@ class _EstadoEscanerQrEstudiante extends State<EscanerQrEstudiante> {
     return '${hora12.toString().padLeft(2, '0')}:${fecha.minute.toString().padLeft(2, '0')} $periodo';
   }
 
+  // Métodos auxiliares para pausar, reanudar la cámara o encender el flash de forma segura
   Future<void> _detenerCamaraSeguro() async {
     try {
       await _camaraController.stop();
@@ -64,6 +70,7 @@ class _EstadoEscanerQrEstudiante extends State<EscanerQrEstudiante> {
     } catch (_) {}
   }
 
+  // Detiene el escáner y redirige a la pantalla de ingreso manual con token de 6 dígitos
   Future<void> _irARespaldoManual() async {
     await _detenerCamaraSeguro();
     if (!mounted) return;
@@ -79,6 +86,7 @@ class _EstadoEscanerQrEstudiante extends State<EscanerQrEstudiante> {
     );
   }
 
+  // Procesa el código QR leído, valida la asistencia con el servicio y muestra el resultado
   Future<void> _alDetectarQR(BarcodeCapture captura) async {
     if (_procesando) return;
 
@@ -112,6 +120,7 @@ class _EstadoEscanerQrEstudiante extends State<EscanerQrEstudiante> {
     );
   }
 
+  // Muestra una alerta cuando el código QR no es válido permitiendo reintentar o usar token
   void _mostrarDialogoErrorQR(String detalleError) {
     showDialog(
       context: context,
@@ -172,6 +181,7 @@ class _EstadoEscanerQrEstudiante extends State<EscanerQrEstudiante> {
     );
   }
 
+  // Muestra la confirmación visual indicando si la asistencia quedó a tiempo o con retardo
   void _mostrarConfirmacionExito({
     required String horaMarcacion,
     required bool fueRetardo,
@@ -267,6 +277,7 @@ class _EstadoEscanerQrEstudiante extends State<EscanerQrEstudiante> {
     );
   }
 
+  // Construye la vista de cámara en pantalla completa con el marco de guía y botón de respaldo
   @override
   Widget build(BuildContext context) {
     final String nombreAsignatura =

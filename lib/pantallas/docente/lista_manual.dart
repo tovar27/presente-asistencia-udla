@@ -1,3 +1,6 @@
+// Pantalla de llamado a lista manual con tarjetas deslizables: carga los estudiantes
+// del curso, descuenta quienes ya registraron asistencia por QR o PIN en la sesión actual,
+// calcula su porcentaje histórico en clases previas y permite evaluar los pendientes.
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_card_swiper/flutter_card_swiper.dart';
@@ -25,17 +28,21 @@ class ListaManual extends StatefulWidget {
 }
 
 class _ListaManualState extends State<ListaManual> {
+  // Controlador para deslizar tarjetas desde los botones o deshacer el último turno
   final CardSwiperController _swiperController = CardSwiperController();
 
+  // Listas con todos los matriculados y con los que aún faltan por evaluar manualmente
   final List<RegistroEstudiante> _estudiantesTotal = [];
   final List<RegistroEstudiante> _estudiantesPendientes = [];
 
+  // Contadores de asistencia de la sesión y cantidad de alumnos ya registrados antes de abrir esta vista
   int _presentes = 0;
   int _ausentes = 0;
   int _tardes = 0;
   int _tarjetasEvaluadas = 0;
   int _evaluadosPreviosSesion = 0;
 
+  // Mapa que guarda el estado final de cada estudiante (por su ID de Firestore)
   final Map<String, String> _registroAsistencia = {};
   bool _isLoading = true;
 
@@ -45,11 +52,13 @@ class _ListaManualState extends State<ListaManual> {
     _cargarEstudiantes();
   }
 
+  // Limpia espacios y decimales ".0" para cruzar identificadores sin fallos
   String _normalizarId(dynamic valor) {
     if (valor == null) return '';
     return valor.toString().trim().replaceAll(RegExp(r'\.0+$'), '');
   }
 
+  // Convierte el estado guardado en Firestore al formato visual usado en las tarjetas
   String _normalizarEstadoTitulo(String estadoRaw) {
     final String limpio = estadoRaw.trim().toLowerCase();
     if (limpio == 'presente') return 'Presente';
@@ -58,6 +67,7 @@ class _ListaManualState extends State<ListaManual> {
     return 'Ausente';
   }
 
+  // Consulta matriculados, asistencias de hoy e historial previo para armar el mazo de pendientes
   Future<void> _cargarEstudiantes() async {
     try {
       final firestore = FirebaseFirestore.instance;
@@ -138,6 +148,7 @@ class _ListaManualState extends State<ListaManual> {
         }
       }
 
+      // 3. Armar el perfil y porcentaje de asistencia de cada estudiante matriculado
       final List<RegistroEstudiante> listaCompleta = [];
       for (final doc in estudiantesSnap.docs) {
         final data = doc.data();
@@ -184,12 +195,14 @@ class _ListaManualState extends State<ListaManual> {
         });
       }
 
+      // Ordena alfabéticamente por nombre antes de separar pendientes
       listaCompleta.sort(
         (a, b) => a['nombre'].toString().toLowerCase().compareTo(
           b['nombre'].toString().toLowerCase(),
         ),
       );
 
+      // 4. Separar a quienes ya registraron asistencia hoy de los que faltan por llamar
       final List<RegistroEstudiante> pendientes = [];
       int presentesInit = 0;
       int tardesInit = 0;
@@ -247,6 +260,7 @@ class _ListaManualState extends State<ListaManual> {
     }
   }
 
+  // Extrae las dos primeras iniciales del nombre para mostrarlas en el avatar
   String _obtenerIniciales(String nombre) {
     final List<String> partes = nombre
         .trim()
@@ -259,6 +273,7 @@ class _ListaManualState extends State<ListaManual> {
         .toUpperCase();
   }
 
+  // Navega a la pantalla de resumen enviando tanto los registros por QR como los manuales
   void _abrirResumenAsistencia() {
     Navigator.push(
       context,
@@ -281,6 +296,7 @@ class _ListaManualState extends State<ListaManual> {
     super.dispose();
   }
 
+  // Dibuja el progreso general, los contadores, las tarjetas pendientes y los controles inferiores
   @override
   Widget build(BuildContext context) {
     final bool quedanTarjetas =
@@ -325,6 +341,7 @@ class _ListaManualState extends State<ListaManual> {
       body: SafeArea(
         child: Column(
           children: [
+            // Cabecera con barra de progreso, insignia de evaluados por QR y contadores
             Padding(
               padding: const EdgeInsets.symmetric(
                 horizontal: 24.0,
@@ -461,6 +478,7 @@ class _ListaManualState extends State<ListaManual> {
                 ],
               ),
             ),
+            // Mazo de tarjetas pendientes con aviso de lista terminada en el fondo
             Expanded(
               child: _isLoading
                   ? const Center(
@@ -523,6 +541,7 @@ class _ListaManualState extends State<ListaManual> {
                               horizontal: 24.0,
                               vertical: 10.0,
                             ),
+                            // Guarda el estado según la dirección deslizada y bloquea deslizar hacia abajo
                             onSwipe: (previousIndex, currentIndex, direction) {
                               if (direction == CardSwiperDirection.bottom) {
                                 Future.delayed(
@@ -563,6 +582,7 @@ class _ListaManualState extends State<ListaManual> {
 
                               return true;
                             },
+                            // Revierte el último conteo manual sin afectar los registros previos por QR
                             onUndo: (previousIndex, currentIndex, direction) {
                               if (currentIndex < 0 ||
                                   currentIndex >=
@@ -612,6 +632,7 @@ class _ListaManualState extends State<ListaManual> {
                       ],
                     ),
             ),
+            // Botones inferiores para marcar asistencia, deshacer turnos manuales o abrir el resumen
             Padding(
               padding: const EdgeInsets.symmetric(
                 horizontal: 24.0,
@@ -718,6 +739,7 @@ class _ListaManualState extends State<ListaManual> {
     );
   }
 
+  // Tarjeta individual del estudiante con turno, datos académicos, historial real y guías de gesto
   Widget _construirTarjetaEstudiante(
     RegistroEstudiante estudiante,
     int numeroTurno,
@@ -942,6 +964,7 @@ class _ListaManualState extends State<ListaManual> {
     );
   }
 
+  // Botón circular de acción que se atenúa automáticamente cuando ya no quedan tarjetas
   Widget _construirBotonAccion(
     IconData icono,
     Color color,

@@ -1,3 +1,6 @@
+// Pantalla principal del estudiante: muestra su tarjeta de perfil, detecta si tiene
+// alguna clase en curso o con registro abierto para marcar asistencia y lista todos
+// sus cursos inscritos junto con el progreso de horas y riesgo por inasistencias.
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -18,6 +21,7 @@ class _EstadoHomeEstudiante extends State<HomeEstudiante> {
   static const Color _colorEstudiante = Color(0xFFB02A37);
   static const Color _colorFondo = Color(0xFFF8F9FA);
 
+  // Datos básicos del estudiante autenticado y temporizador para actualizar tiempos en pantalla
   final User? _usuarioActual = FirebaseAuth.instance.currentUser;
 
   String _nombreEstudiante = 'Cargando...';
@@ -26,6 +30,7 @@ class _EstadoHomeEstudiante extends State<HomeEstudiante> {
   bool _cargando = true;
   Timer? _relojTimer;
 
+  // Carga los datos del perfil al abrir la vista y programa un refresco cada 15 segundos
   @override
   void initState() {
     super.initState();
@@ -41,6 +46,7 @@ class _EstadoHomeEstudiante extends State<HomeEstudiante> {
     super.dispose();
   }
 
+  // Extrae las dos primeras iniciales del nombre para mostrarlas en el avatar circular
   String _obtenerIniciales(String nombre) {
     final List<String> partes = nombre
         .trim()
@@ -56,6 +62,7 @@ class _EstadoHomeEstudiante extends State<HomeEstudiante> {
     return '${partes[0][0]}${partes[1][0]}'.toUpperCase();
   }
 
+  // Da formato legible al nombre del programa académico dejando en minúscula los conectores
   String _formatearPrograma(String raw) {
     if (raw.isEmpty) return 'Ingeniería de Sistemas';
     final List<String> conectores = [
@@ -82,6 +89,7 @@ class _EstadoHomeEstudiante extends State<HomeEstudiante> {
         .join(' ');
   }
 
+  // Consulta en Firestore el nombre, documento de identidad y carrera del estudiante
   Future<void> _obtenerDatosEstudiante() async {
     if (_usuarioActual != null) {
       try {
@@ -121,6 +129,7 @@ class _EstadoHomeEstudiante extends State<HomeEstudiante> {
     }
   }
 
+  // Calcula cuántas horas dura cada clase según el rango horario configurado en el curso
   int _calcularHorasPorSesion(Map<String, dynamic> datosCurso) {
     final String horarioRaw = (datosCurso['horario'] ?? '').toString();
     final String rangoLimpio = horarioRaw.split('(').first.trim();
@@ -136,6 +145,7 @@ class _EstadoHomeEstudiante extends State<HomeEstudiante> {
     return 2;
   }
 
+  // Suma las horas asistidas, dictadas y pendientes revisando asistencias y excusas aprobadas
   Future<_ResumenProgresoCurso> _calcularProgresoCurso({
     required DocumentReference refCurso,
     required List<QueryDocumentSnapshot> sesionesDocs,
@@ -245,6 +255,7 @@ class _EstadoHomeEstudiante extends State<HomeEstudiante> {
     );
   }
 
+  // Arma la estructura principal con la barra superior, tarjeta de perfil y listado de cursos
   @override
   Widget build(BuildContext context) {
     return Scaffold(
@@ -333,6 +344,7 @@ class _EstadoHomeEstudiante extends State<HomeEstudiante> {
     );
   }
 
+  // Tarjeta superior que presenta el nombre del estudiante, su programa y estado conectado
   Widget _construirTarjetaPerfil() {
     final String iniciales = _obtenerIniciales(_nombreEstudiante);
 
@@ -423,6 +435,7 @@ class _EstadoHomeEstudiante extends State<HomeEstudiante> {
     );
   }
 
+  // Busca en tiempo real las materias donde está inscrito el documento del estudiante
   Widget _construirContenidoCursosYSesiones() {
     if (_documentoEstudiante.isEmpty) {
       return Column(
@@ -488,6 +501,7 @@ class _EstadoHomeEstudiante extends State<HomeEstudiante> {
     );
   }
 
+  // Utilidades para comparar días y horas y saber si una materia está en horario actual
   String _normalizarTexto(String texto) {
     return texto
         .toLowerCase()
@@ -556,6 +570,7 @@ class _EstadoHomeEstudiante extends State<HomeEstudiante> {
     return ahoraMin >= inicioMin && ahoraMin < finMin;
   }
 
+  // Revisa cada curso inscrito para mostrar una alerta destacada si hay clase en curso o sesión abierta
   Widget _construirDetectorClasesEnCurso(
     List<QueryDocumentSnapshot> inscripciones,
   ) {
@@ -651,6 +666,7 @@ class _EstadoHomeEstudiante extends State<HomeEstudiante> {
     );
   }
 
+  // Calcula los minutos restantes antes de que la asistencia cuente como retardo
   String _calcularTextoTolerancia(Map<String, dynamic> datosSesion) {
     final dynamic rawInicio = datosSesion['horaInicioRegistro'];
     final int toleranciaMin = (datosSesion['tolerancia'] is num)
@@ -671,6 +687,7 @@ class _EstadoHomeEstudiante extends State<HomeEstudiante> {
     return 'Tolerancia: $toleranciaMin min';
   }
 
+  // Tarjeta destacada de clase en vivo con estado del registro y acceso directo al escáner QR
   Widget _construirTarjetaClaseEnCurso({
     required String cursoId,
     required String? sesionId,
@@ -1048,6 +1065,7 @@ class _EstadoHomeEstudiante extends State<HomeEstudiante> {
     );
   }
 
+  // Construye la lista vertical de cursos inscritos permitiendo abrir el detalle de cada uno
   Widget _construirListaCursos(List<QueryDocumentSnapshot> inscripciones) {
     return ListView.separated(
       shrinkWrap: true,
@@ -1128,6 +1146,7 @@ class _EstadoHomeEstudiante extends State<HomeEstudiante> {
     );
   }
 
+  // Mensaje informativo cuando el estudiante todavía no aparece inscrito en cursos
   Widget _construirEstadoVacioCursos({required String mensaje}) {
     return Container(
       width: double.infinity,
@@ -1181,6 +1200,7 @@ class _EstadoHomeEstudiante extends State<HomeEstudiante> {
     );
   }
 
+  // Tarjeta individual de cada curso con barra de progreso y alerta si baja del 80% mínimo
   Widget _construirTarjetaCursoDinamica({
     required String nombreAsignatura,
     required String salon,
@@ -1403,6 +1423,7 @@ class _EstadoHomeEstudiante extends State<HomeEstudiante> {
   }
 }
 
+// Modelo interno para resumir las horas asistidas, dictadas y restantes de cada materia
 class _ResumenProgresoCurso {
   final int horasAsistidas;
   final int horasDictadas;

@@ -1,3 +1,6 @@
+// Pantalla de perfil del estudiante: muestra su información académica y de contacto,
+// calcula en tiempo real sus métricas globales de puntualidad, clases asistidas y faltas,
+// y permite editar su teléfono, gestionar alertas de clase o cerrar sesión.
 import 'package:flutter/material.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
@@ -16,8 +19,10 @@ class _EstadoPerfilEstudiante extends State<PerfilEstudiante> {
   static const Color _colorEstudianteOscuro = Color(0xFF8A1C26);
   static const Color _colorFondo = Color(0xFFF8F9FA);
 
+  // Sesión del estudiante autenticado actualmente en Firebase
   final User? _usuarioActual = FirebaseAuth.instance.currentUser;
 
+  // Abre una ventana emergente para actualizar el número de celular en Firestore
   void _mostrarDialogoEditarTelefono(String telefonoActual) {
     final TextEditingController controlador = TextEditingController(
       text: telefonoActual == 'Sin registrar' ? '' : telefonoActual,
@@ -93,6 +98,7 @@ class _EstadoPerfilEstudiante extends State<PerfilEstudiante> {
     );
   }
 
+  // Guarda en el perfil del usuario si desea recibir notificaciones al iniciar una clase
   Future<void> _actualizarPreferenciaAlertas(bool valor) async {
     if (_usuarioActual == null) return;
     try {
@@ -105,6 +111,7 @@ class _EstadoPerfilEstudiante extends State<PerfilEstudiante> {
     }
   }
 
+  // Pide confirmación, cierra la sesión en Firebase y redirige al inicio limpiando el historial
   Future<void> _confirmarCerrarSesion() async {
     final bool? confirmar = await showDialog<bool>(
       context: context,
@@ -153,6 +160,7 @@ class _EstadoPerfilEstudiante extends State<PerfilEstudiante> {
     }
   }
 
+  // Normaliza el nombre del programa académico respetando mayúsculas iniciales y conectores
   String _formatearPrograma(String raw) {
     if (raw.isEmpty) return 'Sin programa registrado';
     final bool esTodoMayuscula = raw == raw.toUpperCase();
@@ -186,6 +194,7 @@ class _EstadoPerfilEstudiante extends State<PerfilEstudiante> {
         .join(' ');
   }
 
+  // Recorre todos los cursos inscritos y sus sesiones para sumar asistencias, retardos y faltas
   Future<_MetricasGlobalesEstudiante> _calcularMetricasGlobales({
     required String documento,
     required List<QueryDocumentSnapshot> inscripciones,
@@ -280,6 +289,7 @@ class _EstadoPerfilEstudiante extends State<PerfilEstudiante> {
     );
   }
 
+  // Escucha los cambios del documento del estudiante en tiempo real y arma la pantalla completa
   @override
   Widget build(BuildContext context) {
     if (_usuarioActual == null) {
@@ -474,6 +484,7 @@ class _EstadoPerfilEstudiante extends State<PerfilEstudiante> {
     );
   }
 
+  // Tarjeta principal de presentación con nombre, carrera, estado activo y correo
   Widget _construirTarjetaCabeceraRoja({
     required String nombre,
     required String programa,
@@ -582,6 +593,7 @@ class _EstadoPerfilEstudiante extends State<PerfilEstudiante> {
     );
   }
 
+  // Consulta las inscripciones del estudiante para alimentar las tres tarjetas de métricas
   Widget _construirFilaMetricasDinamica({required String documento}) {
     if (documento.isEmpty) {
       return _construirFilaMetricas(
@@ -720,6 +732,7 @@ class _EstadoPerfilEstudiante extends State<PerfilEstudiante> {
     );
   }
 
+  // Sección de solo lectura con documento, correo institucional y programa académico
   Widget _construirTarjetaDatosInstitucionales({
     required String tipoDocumento,
     required String documento,
@@ -837,6 +850,7 @@ class _EstadoPerfilEstudiante extends State<PerfilEstudiante> {
     );
   }
 
+  // Sección editable con el teléfono móvil del estudiante
   Widget _construirTarjetaDatosContacto({required String telefono}) {
     return Container(
       padding: const EdgeInsets.all(16),
@@ -926,6 +940,7 @@ class _EstadoPerfilEstudiante extends State<PerfilEstudiante> {
     );
   }
 
+  // Interruptor de alertas de asistencia y botón final para cerrar sesión
   Widget _construirTarjetaPreferencias({required bool alertasActivas}) {
     return Container(
       padding: const EdgeInsets.all(16),
@@ -1023,6 +1038,7 @@ class _EstadoPerfilEstudiante extends State<PerfilEstudiante> {
   }
 }
 
+// Modelo interno para agrupar los indicadores calculados de puntualidad, clases y faltas
 class _MetricasGlobalesEstudiante {
   final int porcentajePuntualidad;
   final int clasesAsistidas;

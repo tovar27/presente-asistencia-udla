@@ -1,3 +1,6 @@
+// Pantalla de registro inicial para estudiantes (Paso 1 de 2): valida el correo
+// institucional @udla.edu.co, requisitos de contraseña segura, datos ciudadanos y programa
+// académico, crea la cuenta en Firebase Auth, guarda el perfil en Firestore y envía verificación.
 import 'package:flutter/material.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
@@ -16,6 +19,7 @@ class _EstadoRegistroEstudiante extends State<RegistroEstudiante> {
   static const Color _colorFondoCampo = Color(0xFFF4F6F9);
   static const Color _colorError = Color(0xFFB3261E);
 
+  // Catálogo oficial de programas académicos disponibles en la Universidad de la Amazonia
   static const List<String> _programasUniamazonia = [
     'Administración de Empresas',
     'Administración Financiera',
@@ -42,6 +46,7 @@ class _EstadoRegistroEstudiante extends State<RegistroEstudiante> {
     'Tecnología en Informática y Sistemas',
   ];
 
+  // Controladores y nodos de foco para navegar automáticamente al primer campo con error
   final TextEditingController _controladorNombre = TextEditingController();
   final TextEditingController _controladorCorreo = TextEditingController();
   final TextEditingController _controladorDocumento = TextEditingController();
@@ -58,6 +63,7 @@ class _EstadoRegistroEstudiante extends State<RegistroEstudiante> {
   final FocusNode _focoClave = FocusNode();
   final FocusNode _focoConfirmarClave = FocusNode();
 
+  // Mensajes de error por campo y estados visuales del formulario
   String? _errorNombre;
   String? _errorCorreo;
   String? _errorPrograma;
@@ -74,6 +80,7 @@ class _EstadoRegistroEstudiante extends State<RegistroEstudiante> {
   bool _terminosAceptados = false;
   bool _cargando = false;
 
+  // Reglas en tiempo real para validar la seguridad de la contraseña y el dominio institucional
   bool get _tiene8Caracteres => _controladorClave.text.length >= 8;
   bool get _tieneMayuscula => _controladorClave.text.contains(RegExp(r'[A-Z]'));
   bool get _tieneNumero => _controladorClave.text.contains(RegExp(r'[0-9]'));
@@ -107,6 +114,7 @@ class _EstadoRegistroEstudiante extends State<RegistroEstudiante> {
     super.dispose();
   }
 
+  // Valida todos los campos, crea la cuenta en Auth, guarda el perfil en Firestore y pasa al paso 2
   Future<void> _registrarEstudiante() async {
     final String documentoLimpio = _controladorDocumento.text.trim();
     final String telefonoLimpio = _controladorTelefono.text.trim().replaceAll(
@@ -151,6 +159,7 @@ class _EstadoRegistroEstudiante extends State<RegistroEstudiante> {
       _errorTerminos = !_terminosAceptados;
     });
 
+    // Enfoca el primer campo con error para que el estudiante lo corrija de inmediato
     FocusNode? primerFocoError;
     if (_errorNombre != null) primerFocoError ??= _focoNombre;
     if (_errorCorreo != null) primerFocoError ??= _focoCorreo;
@@ -254,6 +263,7 @@ class _EstadoRegistroEstudiante extends State<RegistroEstudiante> {
     }
   }
 
+  // Organiza el formulario por bloques: progreso, credenciales, datos ciudadanos y seguridad
   @override
   Widget build(BuildContext context) {
     return Scaffold(
@@ -327,6 +337,7 @@ class _EstadoRegistroEstudiante extends State<RegistroEstudiante> {
     );
   }
 
+  // Tarjeta superior que indica el avance del Paso 1 de 2 (50%)
   Widget _construirIndicadorPaso() {
     return Container(
       padding: const EdgeInsets.all(16),
@@ -428,6 +439,7 @@ class _EstadoRegistroEstudiante extends State<RegistroEstudiante> {
     );
   }
 
+  // Sección de nombre, correo institucional y selector de programa académico
   Widget _construirSeccionCredenciales() {
     return _construirTarjeta(
       titulo: 'CREDENCIALES ACADÉMICAS',
@@ -522,6 +534,7 @@ class _EstadoRegistroEstudiante extends State<RegistroEstudiante> {
     );
   }
 
+  // Sección de documento de identidad y teléfono celular
   Widget _construirSeccionCiudadana() {
     return _construirTarjeta(
       titulo: 'INFORMACIÓN CIUDADANA',
@@ -534,6 +547,7 @@ class _EstadoRegistroEstudiante extends State<RegistroEstudiante> {
     );
   }
 
+  // Sección de contraseña y lista interactiva de requisitos cumplidos
   Widget _construirSeccionSeguridad() {
     return _construirTarjeta(
       titulo: 'SEGURIDAD DE LA CUENTA',
@@ -600,6 +614,7 @@ class _EstadoRegistroEstudiante extends State<RegistroEstudiante> {
     );
   }
 
+  // Casilla de autorización de tratamiento de datos y botones finales del registro
   Widget _construirCheckboxTerminos() {
     return Row(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -710,6 +725,7 @@ class _EstadoRegistroEstudiante extends State<RegistroEstudiante> {
     );
   }
 
+  // Widgets reutilizables para tarjetas y campos personalizados del formulario
   Widget _construirTarjeta({
     required String titulo,
     required IconData icono,

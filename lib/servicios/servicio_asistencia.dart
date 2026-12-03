@@ -1,6 +1,10 @@
+// Servicio encargado de validar y registrar la asistencia del estudiante en clase:
+// comprueba que la sesión esté activa, verifica el código QR o token de 6 dígitos,
+// evita registros duplicados y determina si llegó a tiempo o con retardo.
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 
+// Modelo con el resultado de la validación y los datos de puntualidad del registro
 class ResultadoAsistencia {
   final bool exito;
   final String mensaje;
@@ -20,12 +24,13 @@ class ResultadoAsistencia {
 }
 
 class ServicioAsistencia {
+  // Limpia espacios o símbolos del código leído o digitado para compararlo en mayúsculas
   static String _normalizarCodigo(String valor) {
     return valor.replaceAll(RegExp(r'[^0-9A-Za-z]'), '').toUpperCase();
   }
 
-  /// Valida sesión en vivo, código QR/Token y duplicados (sin GPS),
-  /// registrando el documento en cursos/{cursoId}/sesiones/{sesionId}/asistencias/{documento}.
+  // Valida la sesión en vivo, el código QR o token y bloquea duplicados antes de guardar
+  // la asistencia en la ruta cursos/{cursoId}/sesiones/{sesionId}/asistencias/{documento}.
   static Future<ResultadoAsistencia> registrarAsistencia({
     required String cursoId,
     required String sesionId,
@@ -41,7 +46,7 @@ class ServicioAsistencia {
     }
 
     try {
-      // 1. Obtener perfil real del estudiante (documento como llave única)
+      // Obtiene el perfil del estudiante para usar su documento de identidad como llave única
       final DocumentSnapshot perfilSnap = await FirebaseFirestore.instance
           .collection('usuarios')
           .doc(usuario.uid)
@@ -76,7 +81,7 @@ class ServicioAsistencia {
         );
       }
 
-      // 2. Consultar estado en vivo de la sesión
+      // Consulta el estado actual de la sesión en Firestore para confirmar que esté abierta
       final DocumentReference cursoRef = FirebaseFirestore.instance
           .collection('cursos')
           .doc(cursoId);
@@ -112,7 +117,7 @@ class ServicioAsistencia {
         );
       }
 
-      // 3. Validar coincidencia exacta normalizada entre QR y Token de 6 dígitos
+      // Verifica que el código QR o token ingresado coincida con el proyectado por el docente
       final String codigoReal = _normalizarCodigo(
         (datosSesion['codigoQR'] ?? '').toString(),
       );
@@ -125,7 +130,7 @@ class ServicioAsistencia {
         );
       }
 
-      // 4. Bloquear duplicados usando el documento del estudiante como ID
+      // Comprueba si el estudiante ya marcó asistencia en esta sesión para evitar duplicados
       final DocumentReference asistenciaRef = sesionRef
           .collection('asistencias')
           .doc(documento);
@@ -138,7 +143,7 @@ class ServicioAsistencia {
         );
       }
 
-      // 5. Calcular puntualidad ('presente' vs 'retardo') según tolerancia
+      // Calcula si la marcación entra dentro de los minutos de tolerancia o cuenta como retardo
       final DateTime ahora = DateTime.now();
       final int toleranciaMin = (datosSesion['tolerancia'] is num)
           ? (datosSesion['tolerancia'] as num).toInt()
@@ -156,7 +161,7 @@ class ServicioAsistencia {
 
       final String estadoFinal = fueRetardo ? 'retardo' : 'presente';
 
-      // 6. Guardar registro compatible con el monitoreo en vivo del Docente
+      // Guarda el registro de asistencia compatible con el panel en vivo del docente
       await asistenciaRef.set({
         'uid': usuario.uid,
         'documento': documento,

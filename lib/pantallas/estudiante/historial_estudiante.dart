@@ -1,3 +1,6 @@
+// Pantalla de historial de asistencia para el estudiante: muestra el resumen porcentual
+// por asignatura, permite alternar entre el calendario mensual y la lista de sesiones,
+// y habilita el envío de solicitudes de justificación cuando existe una inasistencia.
 import 'package:flutter/material.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
@@ -34,6 +37,7 @@ class _EstadoHistorialEstudiante extends State<HistorialEstudiante> {
     'Diciembre',
   ];
 
+  // Usuario autenticado, documento del estudiante y estado visual de los filtros
   final User? _usuarioActual = FirebaseAuth.instance.currentUser;
 
   String _documentoEstudiante = '';
@@ -50,6 +54,7 @@ class _EstadoHistorialEstudiante extends State<HistorialEstudiante> {
     _cargarDocumentoEstudiante();
   }
 
+  // Extrae las dos primeras iniciales del nombre para mostrarlas en el avatar
   String _obtenerIniciales(String nombre) {
     final List<String> partes = nombre
         .trim()
@@ -65,6 +70,7 @@ class _EstadoHistorialEstudiante extends State<HistorialEstudiante> {
     return '${partes[0][0]}${partes[1][0]}'.toUpperCase();
   }
 
+  // Consulta el documento de identidad y nombre del estudiante desde su perfil en Firestore
   Future<void> _cargarDocumentoEstudiante() async {
     if (_usuarioActual == null) {
       setState(() => _cargandoPerfil = false);
@@ -95,6 +101,7 @@ class _EstadoHistorialEstudiante extends State<HistorialEstudiante> {
     }
   }
 
+  // Utilidades para formatear meses, horas de 12h y fechas relativas de cada sesión
   String _nombreMesAnio(DateTime fecha) {
     return '${_meses[fecha.month - 1]} ${fecha.year}';
   }
@@ -119,6 +126,7 @@ class _EstadoHistorialEstudiante extends State<HistorialEstudiante> {
     return esHoy ? 'Hoy, $base' : base;
   }
 
+  // Obtiene la fecha de la sesión desde los campos de Firestore o desde el identificador
   DateTime? _parsearFechaSesion(String docId, Map<String, dynamic> data) {
     if (data['horaInicioRegistro'] is Timestamp) {
       return (data['horaInicioRegistro'] as Timestamp).toDate();
@@ -138,6 +146,7 @@ class _EstadoHistorialEstudiante extends State<HistorialEstudiante> {
     return null;
   }
 
+  // Revisa cada sesión del curso para determinar si asistió, llegó tarde, faltó o tiene excusa
   Future<List<_DetalleSesionHistorial>> _cargarDetallesSesiones({
     required DocumentReference refCurso,
     required List<QueryDocumentSnapshot> sesionesDocs,
@@ -261,6 +270,7 @@ class _EstadoHistorialEstudiante extends State<HistorialEstudiante> {
     return lista;
   }
 
+  // Abre una ventana emergente para redactar y enviar una solicitud de justificación al docente
   void _mostrarDialogoJustificacion({
     required DocumentReference refCurso,
     required String sesionId,
@@ -400,6 +410,7 @@ class _EstadoHistorialEstudiante extends State<HistorialEstudiante> {
     );
   }
 
+  // Escucha los cursos inscritos del estudiante y construye la pantalla de historial
   @override
   Widget build(BuildContext context) {
     final bool puedeVolver = Navigator.canPop(context);
@@ -479,6 +490,7 @@ class _EstadoHistorialEstudiante extends State<HistorialEstudiante> {
     );
   }
 
+  // Barra superior con el título, etiqueta de rol, botón de ayuda e iniciales
   PreferredSizeWidget _construirAppBar(bool puedeVolver) {
     final String iniciales = _obtenerIniciales(_nombreEstudiante);
 
@@ -576,6 +588,7 @@ class _EstadoHistorialEstudiante extends State<HistorialEstudiante> {
     );
   }
 
+  // Calcula las métricas globales de la materia seleccionada y organiza los bloques de vista
   Widget _construirContenidoHistorial({
     required List<DocumentReference> refsCursos,
     required DocumentReference refCursoActivo,
@@ -672,6 +685,7 @@ class _EstadoHistorialEstudiante extends State<HistorialEstudiante> {
     );
   }
 
+  // Fila horizontal de chips para cambiar de asignatura cuando tiene más de una inscrita
   Widget _construirSelectorCursos({
     required List<DocumentReference> refsCursos,
     required String cursoActivoId,
@@ -719,6 +733,7 @@ class _EstadoHistorialEstudiante extends State<HistorialEstudiante> {
     );
   }
 
+  // Tarjeta superior con el porcentaje de asistencia, barra proporcional y conteo por estado
   Widget _construirTarjetaResumenCurso({
     required Map<String, dynamic> datosCurso,
     required int asistidas,
@@ -922,6 +937,7 @@ class _EstadoHistorialEstudiante extends State<HistorialEstudiante> {
     );
   }
 
+  // Cuadro individual con el total numérico de asistidas, tardanzas, ausentes o justificadas
   Widget _construirMiniCajaEstado({
     required Color colorPunto,
     required String valor,
@@ -968,6 +984,7 @@ class _EstadoHistorialEstudiante extends State<HistorialEstudiante> {
     );
   }
 
+  // Selector para alternar entre la lista cronológica de sesiones y el calendario mensual
   Widget _construirInterruptorVista() {
     return Container(
       padding: const EdgeInsets.all(4),
@@ -1057,6 +1074,7 @@ class _EstadoHistorialEstudiante extends State<HistorialEstudiante> {
     );
   }
 
+  // Calendario mensual interactivo que colorea cada día según el estado de asistencia
   Widget _construirTarjetaCalendario(List<_DetalleSesionHistorial> detalles) {
     final DateTime hoy = DateTime.now();
     final DateTime primerDiaMes = DateTime(
@@ -1303,6 +1321,7 @@ class _EstadoHistorialEstudiante extends State<HistorialEstudiante> {
     );
   }
 
+  // Listado detallado por sesión con el método de marcaje y botón para justificar faltas
   Widget _construirSeccionRegistroSesiones({
     required DocumentReference refCurso,
     required List<_DetalleSesionHistorial> detalles,
@@ -1600,6 +1619,7 @@ class _EstadoHistorialEstudiante extends State<HistorialEstudiante> {
     );
   }
 
+  // Nota informativa sobre el plazo reglamentario de 3 días hábiles para radicar excusas
   Widget _construirTarjetaDiscrepancia() {
     return Container(
       padding: const EdgeInsets.all(14),
@@ -1669,6 +1689,7 @@ class _EstadoHistorialEstudiante extends State<HistorialEstudiante> {
   }
 }
 
+// Modelos y componentes auxiliares para representar cada sesión y la leyenda del calendario
 class _DetalleSesionHistorial {
   final String sesionId;
   final DateTime? fechaSesion;

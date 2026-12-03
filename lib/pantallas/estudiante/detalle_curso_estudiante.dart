@@ -1,3 +1,6 @@
+// Pantalla de detalle del curso para el estudiante: muestra la información general
+// de la materia, el docente asignado, un aviso si hay clase en vivo, el avance de
+// horas frente al mínimo reglamentario del 80% y el acceso al historial de sesiones.
 import 'package:flutter/material.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
@@ -24,6 +27,7 @@ class _DetalleCursoEstudianteState extends State<DetalleCursoEstudiante> {
   static const Color _colorVerdeOscuro = Color(0xFF0F5132);
   static const Color _colorVerdeFondo = Color(0xFFD1E7DD);
 
+  // Identificadores del estudiante (uid, documento y código) e iniciales para el avatar
   List<String> _identificadoresEstudiante = [];
   String _inicialesEstudiante = 'ES';
 
@@ -33,6 +37,7 @@ class _DetalleCursoEstudianteState extends State<DetalleCursoEstudiante> {
     _cargarIdentidadEstudiante();
   }
 
+  // Obtiene la duración en horas de cada sesión según la configuración o el horario del curso
   int _obtenerHorasPorSesionCurso(Map<String, dynamic> curso) {
     if (curso['horasPorSesion'] is num &&
         (curso['horasPorSesion'] as num) > 0) {
@@ -45,6 +50,7 @@ class _DetalleCursoEstudianteState extends State<DetalleCursoEstudiante> {
     return 2;
   }
 
+  // Consulta en Firestore los posibles identificadores y el nombre del estudiante autenticado
   Future<void> _cargarIdentidadEstudiante() async {
     final User? user = FirebaseAuth.instance.currentUser;
     if (user == null) return;
@@ -82,6 +88,7 @@ class _DetalleCursoEstudianteState extends State<DetalleCursoEstudiante> {
     }
   }
 
+  // Escucha los datos del curso y sus sesiones en tiempo real para construir toda la vista
   @override
   Widget build(BuildContext context) {
     return Scaffold(
@@ -163,6 +170,7 @@ class _DetalleCursoEstudianteState extends State<DetalleCursoEstudiante> {
     );
   }
 
+  // Recorre las sesiones del curso para sumar horas asistidas, faltas y detectar clase activa
   Future<_ResumenAsistenciaCurso> _calcularResumenAsistencia(
     List<QueryDocumentSnapshot> sesionesDocs, {
     required int horasPorSesionPorDefecto,
@@ -364,6 +372,7 @@ class _DetalleCursoEstudianteState extends State<DetalleCursoEstudiante> {
     );
   }
 
+  // Muestra una ventana informativa sobre el mínimo del 80% de asistencia exigido por reglamento
   void _mostrarInfoReglamento(BuildContext context) {
     showDialog(
       context: context,
@@ -393,6 +402,7 @@ class _DetalleCursoEstudianteState extends State<DetalleCursoEstudiante> {
     );
   }
 
+  // Utilidades para dar formato legible a los días de clase, salón, bloque e iniciales
   String _formatearDiasYHorario(Map<String, dynamic> curso) {
     final dynamic rawDias = curso['diasSemana'];
     final String horarioRaw = (curso['horario'] ?? 'Horario por definir')
@@ -435,6 +445,7 @@ class _DetalleCursoEstudianteState extends State<DetalleCursoEstudiante> {
     return '${partes[0][0]}${partes[1][0]}'.toUpperCase();
   }
 
+  // Tarjeta principal con los datos de la asignatura, horario, ubicación y docente
   Widget _construirTarjetaInfoCurso(Map<String, dynamic> curso) {
     final String grupo = (curso['grupo'] ?? 'Grupo A').toString().trim();
     final String nombreAsignatura =
@@ -664,6 +675,7 @@ class _DetalleCursoEstudianteState extends State<DetalleCursoEstudiante> {
     );
   }
 
+  // Banner informativo que aparece cuando el docente tiene una sesión abierta en ese momento
   Widget _construirBannerClaseEnCurso(
     BuildContext context, {
     required bool yaMarco,
@@ -743,6 +755,7 @@ class _DetalleCursoEstudianteState extends State<DetalleCursoEstudiante> {
     );
   }
 
+  // Tarjeta de resumen con barra de progreso, porcentaje y desglose de asistencias, faltas y excusas
   Widget _construirTarjetaAvanceAsistencia(
     Map<String, dynamic> curso,
     _ResumenAsistenciaCurso resumen,
@@ -1040,6 +1053,7 @@ class _DetalleCursoEstudianteState extends State<DetalleCursoEstudiante> {
     );
   }
 
+  // Botón inferior que abre el historial completo filtrado por esta materia
   Widget _construirBotonHistorial(
     BuildContext context, {
     required int totalSesiones,
@@ -1114,6 +1128,7 @@ class _DetalleCursoEstudianteState extends State<DetalleCursoEstudiante> {
   }
 }
 
+// Modelo interno para agrupar el cálculo de horas y sesiones del estudiante en el curso
 class _ResumenAsistenciaCurso {
   final int horasAsistidas;
   final int horasDictadas;

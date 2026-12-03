@@ -1,3 +1,6 @@
+// Pantalla para registrar y programar una nueva asignatura del docente: carga materias
+// y salones usados anteriormente como sugerencias, calcula el mínimo del 80% de asistencia
+// según la intensidad horaria y guarda el curso configurado en Firestore.
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
@@ -13,6 +16,7 @@ class RegistrarCurso extends StatefulWidget {
 class _EstadoRegistrarCurso extends State<RegistrarCurso> {
   final Color _colorTema = const Color(0xFF00382A);
 
+  // Controladores de los campos de texto del formulario
   final TextEditingController _controladorNombre = TextEditingController();
   final TextEditingController _controladorGrupo = TextEditingController(
     text: 'Grupo A',
@@ -22,15 +26,18 @@ class _EstadoRegistrarCurso extends State<RegistrarCurso> {
   );
   final TextEditingController _controladorSalon = TextEditingController();
 
+  // Intensidad horaria semestral y valores rápidos más comunes
   int _intensidadHoras = 36;
   final List<int> _opcionesIntensidadRapida = [32, 36, 48, 64];
 
+  // Listas de asignaturas y salones previos del docente para agilizar el llenado
   List<String> _asignaturasRecientes = [];
   String? _asignaturaSeleccionadaChip;
   bool _cargandoRecientes = true;
 
   List<String> _salonesSugeridos = [];
 
+  // Valores seleccionados por defecto para bloque, horario y días de clase
   String _bloqueSeleccionado = 'Bloque 7';
   String _horarioSeleccionado = '08:00 AM - 10:00 AM (2h • Mañana)';
 
@@ -94,14 +101,17 @@ class _EstadoRegistrarCurso extends State<RegistrarCurso> {
     super.dispose();
   }
 
+  // Unifica espacios y minúsculas para evitar salones repetidos en las sugerencias
   String _normalizarClaveSalon(String texto) {
     return texto.trim().replaceAll(RegExp(r'\s+'), ' ').toLowerCase();
   }
 
+  // Determina si cada clase dura 2 o 3 horas según la franja horaria elegida
   int _obtenerDuracionSesionHoras() {
     return _horarioSeleccionado.contains('(3h') ? 3 : 2;
   }
 
+  // Calcula el 80% de horas mínimas requeridas por el reglamento estudiantil
   String _formatearMinimoReglamentario(int totalHoras) {
     final double minimo = totalHoras * 0.8;
     return minimo == minimo.roundToDouble()
@@ -109,6 +119,7 @@ class _EstadoRegistrarCurso extends State<RegistrarCurso> {
         : minimo.toStringAsFixed(1);
   }
 
+  // Consulta los cursos anteriores del docente para sugerir nombres de materias y salones
   Future<void> _cargarAsignaturasRecientes() async {
     final usuario = FirebaseAuth.instance.currentUser;
     if (usuario == null) {
@@ -178,6 +189,7 @@ class _EstadoRegistrarCurso extends State<RegistrarCurso> {
     }
   }
 
+  // Valida que no falten datos obligatorios y registra el nuevo curso en Firestore
   Future<void> _guardarCursoEnFirestore() async {
     final usuario = FirebaseAuth.instance.currentUser;
     if (usuario == null) {
@@ -243,6 +255,7 @@ class _EstadoRegistrarCurso extends State<RegistrarCurso> {
     }
   }
 
+  // Muestra un aviso inferior de confirmación o error
   void _mostrarMensaje(String texto, {bool esError = false}) {
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
@@ -252,6 +265,7 @@ class _EstadoRegistrarCurso extends State<RegistrarCurso> {
     );
   }
 
+  // Estructura general del formulario dividido en datos curriculares, ubicación y horario
   @override
   Widget build(BuildContext context) {
     return Scaffold(
@@ -312,6 +326,7 @@ class _EstadoRegistrarCurso extends State<RegistrarCurso> {
     );
   }
 
+  // Tarjeta de datos curriculares: chips de materias recientes, nombre, grupo e intensidad horaria
   Widget _construirSeccionCurricular() {
     final String horasMinimasTexto = _formatearMinimoReglamentario(
       _intensidadHoras,
@@ -508,6 +523,7 @@ class _EstadoRegistrarCurso extends State<RegistrarCurso> {
             ),
           ),
           const SizedBox(height: 16),
+          // Selector de intensidad horaria semestral (botones rápidos o número manual)
           Container(
             padding: const EdgeInsets.all(12),
             decoration: BoxDecoration(
@@ -695,6 +711,7 @@ class _EstadoRegistrarCurso extends State<RegistrarCurso> {
     );
   }
 
+  // Tarjeta de ubicación: bloque académico y salón con autocompletado de aulas usadas antes
   Widget _construirSeccionUbicacion() {
     return Container(
       padding: const EdgeInsets.all(16),
@@ -867,6 +884,7 @@ class _EstadoRegistrarCurso extends State<RegistrarCurso> {
     );
   }
 
+  // Tarjeta de programación semanal: selección de días de clase y franja horaria
   Widget _construirSeccionHorario() {
     final int duracionHoras = _obtenerDuracionSesionHoras();
 
@@ -998,6 +1016,7 @@ class _EstadoRegistrarCurso extends State<RegistrarCurso> {
     );
   }
 
+  // Botón principal para guardar y programar la asignatura
   Widget _construirBotonGuardar() {
     return SizedBox(
       width: double.infinity,

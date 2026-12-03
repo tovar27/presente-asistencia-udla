@@ -1,3 +1,6 @@
+// Pantalla principal de navegación para el estudiante: gestiona la barra inferior
+// con las pestañas de Cursos, Historial y Perfil, e inicializa las notificaciones
+// para abrir directamente el registro de asistencia cuando empieza una clase.
 import 'package:flutter/material.dart';
 
 import '../../servicios/servicio_notificaciones.dart';
@@ -17,12 +20,14 @@ class _EstadoNavegacionEstudiante extends State<NavegacionEstudiante> {
   int _indiceActual = 0;
   static const Color _colorEstudiante = Color(0xFFB02A37);
 
+  // Pantallas principales que se alternan desde la barra de navegación inferior
   final List<Widget> _pantallas = const [
     HomeEstudiante(),
     HistorialEstudiante(),
     PerfilEstudiante(),
   ];
 
+  // Configura las notificaciones del estudiante y redirige al ingreso de token al tocar un aviso
   @override
   void initState() {
     super.initState();
@@ -43,12 +48,14 @@ class _EstadoNavegacionEstudiante extends State<NavegacionEstudiante> {
     ServicioNotificaciones.instancia.iniciarEscuchaEstudiante();
   }
 
+  // Detiene la escucha de notificaciones al cerrar la vista principal
   @override
   void dispose() {
     ServicioNotificaciones.instancia.detenerEscuchaEstudiante();
     super.dispose();
   }
 
+  // Construye el contenedor con la vista activa y la barra inferior de tres pestañas
   @override
   Widget build(BuildContext context) {
     return Scaffold(

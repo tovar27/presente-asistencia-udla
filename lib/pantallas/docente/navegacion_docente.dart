@@ -1,3 +1,6 @@
+// Contenedor principal de navegación para el rol docente: gestiona las tres pestañas
+// inferiores (Cursos, Reportes y Perfil), inicializa la escucha de notificaciones en tiempo real
+// y muestra el botón flotante "Nueva Sesión" únicamente cuando está activa la pantalla de Cursos.
 import 'package:flutter/material.dart';
 
 import '../../servicios/servicio_notificaciones.dart';
@@ -14,15 +17,18 @@ class NavegacionDocente extends StatefulWidget {
 }
 
 class _EstadoNavegacionDocente extends State<NavegacionDocente> {
+  // Índice de la pestaña seleccionada en la barra inferior y color institucional del docente
   int _indiceActual = 0;
   static const Color _colorDocente = Color(0xFF00382A);
 
+  // Pantallas principales asociadas a cada opción del menú inferior
   final List<Widget> _pantallas = const [
     HomeDocente(),
     ListaCursosReporte(),
     PerfilDocenteScreen(),
   ];
 
+  // Activa las notificaciones del docente al abrir la vista y redirige a Cursos si se toca un aviso
   @override
   void initState() {
     super.initState();
@@ -39,17 +45,20 @@ class _EstadoNavegacionDocente extends State<NavegacionDocente> {
     });
   }
 
+  // Detiene la escucha de notificaciones en segundo plano al salir de esta pantalla
   @override
   void dispose() {
     ServicioNotificaciones.instancia.detenerEscuchaDocente();
     super.dispose();
   }
 
+  // Dibuja la vista activa, el botón flotante exclusivo de Cursos y la barra inferior de navegación
   @override
   Widget build(BuildContext context) {
     return Scaffold(
       backgroundColor: const Color(0xFFF9F9FF),
       body: _pantallas[_indiceActual],
+      // Muestra el botón para registrar una nueva asignatura solo en la pestaña Cursos (índice 0)
       floatingActionButton: _indiceActual == 0
           ? FloatingActionButton.extended(
               onPressed: () {
@@ -72,6 +81,7 @@ class _EstadoNavegacionDocente extends State<NavegacionDocente> {
             )
           : null,
       floatingActionButtonLocation: FloatingActionButtonLocation.centerFloat,
+      // Barra inferior fija con acceso a Cursos, Reportes y Perfil
       bottomNavigationBar: BottomNavigationBar(
         type: BottomNavigationBarType.fixed,
         currentIndex: _indiceActual,

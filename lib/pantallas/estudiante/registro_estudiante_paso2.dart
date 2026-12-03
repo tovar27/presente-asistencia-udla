@@ -1,3 +1,5 @@
+// Segundo paso del registro de estudiante: comprueba automáticamente si el correo
+// institucional fue verificado, permite reenviar el enlace tras una espera y activa la cuenta.
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -20,6 +22,7 @@ class RegistroEstudiantePaso2 extends StatefulWidget {
 class _EstadoRegistroEstudiantePaso2 extends State<RegistroEstudiantePaso2> {
   static const Color _colorEstudiante = Color(0xFFB02A37);
 
+  // Temporizadores y banderas para controlar la verificación automática y el reenvío del correo
   Timer? _temporizadorVerificacion;
   Timer? _temporizadorReenvio;
   bool _correoVerificado = false;
@@ -28,6 +31,7 @@ class _EstadoRegistroEstudiantePaso2 extends State<RegistroEstudiantePaso2> {
   int _segundosRestantesReenvio = 60;
   bool _puedeReenviar = false;
 
+  // Inicia la cuenta regresiva de reenvío y revisa cada 3 segundos si ya se confirmó el correo
   @override
   void initState() {
     super.initState();
@@ -40,6 +44,7 @@ class _EstadoRegistroEstudiantePaso2 extends State<RegistroEstudiantePaso2> {
     );
   }
 
+  // Detiene ambos temporizadores al salir de la pantalla
   @override
   void dispose() {
     _temporizadorVerificacion?.cancel();
@@ -47,6 +52,7 @@ class _EstadoRegistroEstudiantePaso2 extends State<RegistroEstudiantePaso2> {
     super.dispose();
   }
 
+  // Reinicia el contador de 60 segundos antes de habilitar el botón para reenviar el enlace
   void _iniciarTemporizadorReenvio() {
     _temporizadorReenvio?.cancel();
     setState(() {
@@ -68,7 +74,7 @@ class _EstadoRegistroEstudiantePaso2 extends State<RegistroEstudiantePaso2> {
     });
   }
 
-  /// Evita llamadas simultáneas a reload() entre el temporizador y el botón manual.
+  // Evita llamadas simultáneas a reload() entre el temporizador y el botón manual.
   Future<void> _comprobarVerificacionCorreo() async {
     if (_sondeoEnCurso || _correoVerificado) return;
     _sondeoEnCurso = true;
@@ -118,6 +124,7 @@ class _EstadoRegistroEstudiantePaso2 extends State<RegistroEstudiantePaso2> {
     }
   }
 
+  // Envía de nuevo el correo de verificación cuando finaliza el tiempo de espera
   Future<void> _reenviarEnlace() async {
     if (!_puedeReenviar) return;
     final User? usuarioActual = FirebaseAuth.instance.currentUser;
@@ -148,6 +155,7 @@ class _EstadoRegistroEstudiantePaso2 extends State<RegistroEstudiantePaso2> {
     }
   }
 
+  // Comprueba manualmente si el correo ya fue confirmado al pulsar el botón principal
   Future<void> _verificacionManual() async {
     setState(() => _estaVerificando = true);
     await _comprobarVerificacionCorreo();
@@ -164,6 +172,7 @@ class _EstadoRegistroEstudiantePaso2 extends State<RegistroEstudiantePaso2> {
     }
   }
 
+  // Construye la pantalla con el indicador de progreso, la tarjeta del correo y los botones de acción
   @override
   Widget build(BuildContext context) {
     return Scaffold(

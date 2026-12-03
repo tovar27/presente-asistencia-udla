@@ -70,6 +70,7 @@ class _EstadoRegistroDocente extends State<RegistroDocente> {
       _controladorClave.text == _controladorConfirmarClave.text &&
       _controladorClave.text.isNotEmpty;
 
+  // Valida el dominio @udla.edu.co y permite "+" para usar alias de prueba en una misma bandeja.
   bool get _correoValido {
     final String correo = _controladorCorreo.text.trim().toLowerCase();
     return RegExp(r'^[a-z0-9._\-+]+@udla\.edu\.co$').hasMatch(correo);
