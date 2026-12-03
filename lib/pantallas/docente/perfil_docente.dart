@@ -393,7 +393,7 @@ class _PerfilDocenteScreenState extends State<PerfilDocenteScreen> {
           ),
           const SizedBox(height: 12),
           Text(
-            '$_departamento • Facultad de Ingeniería',
+            '$_departamento ',
             textAlign: TextAlign.center,
             style: TextStyle(
               color: Colors.white.withValues(alpha: 0.8),

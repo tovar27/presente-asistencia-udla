@@ -214,6 +214,29 @@ class _EstadoHomeDocente extends State<HomeDocente> {
     );
   }
 
+  void _abrirGestionarEstudiantes({
+    required String cursoId,
+    required String titulo,
+    required String grupo,
+    required String salon,
+    required String bloque,
+    required String horario,
+  }) {
+    Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (context) => GestionarEstudiantes(
+          cursoId: cursoId,
+          nombreAsignatura: titulo,
+          grupo: grupo,
+          salon: salon,
+          bloque: bloque,
+          horario: horario,
+        ),
+      ),
+    );
+  }
+
   void _mostrarSelectorClaseExtraordinaria(
     List<QueryDocumentSnapshot> todosLosCursos,
   ) {
@@ -1265,7 +1288,82 @@ class _EstadoHomeDocente extends State<HomeDocente> {
                 sesionId: sesionId,
                 totalEstudiantes: totalEstudiantes,
               ),
-              const SizedBox(height: 16),
+              const SizedBox(height: 12),
+              Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  Expanded(
+                    child: Row(
+                      children: [
+                        Icon(
+                          totalEstudiantes == 0
+                              ? Icons.warning_amber_rounded
+                              : Icons.people_alt_outlined,
+                          size: 15,
+                          color: totalEstudiantes == 0
+                              ? const Color(0xFFB45309)
+                              : Colors.black54,
+                        ),
+                        const SizedBox(width: 6),
+                        Flexible(
+                          child: Text(
+                            totalEstudiantes == 0
+                                ? 'Sin estudiantes matriculados'
+                                : '$totalEstudiantes estudiantes matriculados',
+                            style: TextStyle(
+                              fontSize: 12,
+                              fontWeight: totalEstudiantes == 0
+                                  ? FontWeight.w600
+                                  : FontWeight.normal,
+                              color: totalEstudiantes == 0
+                                  ? const Color(0xFFB45309)
+                                  : Colors.black54,
+                            ),
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  InkWell(
+                    borderRadius: BorderRadius.circular(8),
+                    onTap: () => _abrirGestionarEstudiantes(
+                      cursoId: cursoId,
+                      titulo: titulo,
+                      grupo: grupo,
+                      salon: aula,
+                      bloque: bloque,
+                      horario: horario,
+                    ),
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 6,
+                        vertical: 4,
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Text(
+                            'Gestionar',
+                            style: TextStyle(
+                              fontSize: 12,
+                              fontWeight: FontWeight.bold,
+                              color: _colorTema,
+                            ),
+                          ),
+                          Icon(
+                            Icons.chevron_right,
+                            size: 16,
+                            color: _colorTema,
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 14),
               SizedBox(
                 width: double.infinity,
                 child: ElevatedButton.icon(
@@ -1518,25 +1616,18 @@ class _EstadoHomeDocente extends State<HomeDocente> {
                 ],
               ),
               InkWell(
-                onTap: () {
-                  Navigator.push(
-                    context,
-                    MaterialPageRoute(
-                      builder: (context) => GestionarEstudiantes(
-                        cursoId: cursoId,
-                        nombreAsignatura: titulo,
-                        grupo: grupo,
-                        salon: aula,
-                        bloque: bloque,
-                        horario: horario,
-                      ),
-                    ),
-                  );
-                },
+                onTap: () => _abrirGestionarEstudiantes(
+                  cursoId: cursoId,
+                  titulo: titulo,
+                  grupo: grupo,
+                  salon: aula,
+                  bloque: bloque,
+                  horario: horario,
+                ),
                 child: const Row(
                   children: [
                     Text(
-                      'Detalles',
+                      'Gestionar',
                       style: TextStyle(
                         fontSize: 12,
                         fontWeight: FontWeight.bold,

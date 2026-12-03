@@ -26,7 +26,7 @@ class _EstadoRecuperarCuentaScreen extends State<RecuperarCuentaScreen> {
 
   static const _tiposProblema = [
     {
-      'titulo': 'No recibo el código OTP',
+      'titulo': 'No recibo el correo de verificación o enlace',
       'icono': Icons.mark_chat_unread_outlined,
     },
     {
@@ -51,6 +51,11 @@ class _EstadoRecuperarCuentaScreen extends State<RecuperarCuentaScreen> {
   Color get _colorSuave =>
       _esDocente ? const Color(0xFFE8F5EE) : const Color(0xFFFDECEE);
 
+  bool _esCorreoValido(String correo) {
+    return RegExp(r'^[a-z0-9._\-+]+@[a-z0-9.\-]+\.[a-z]{2,}$')
+        .hasMatch(correo.trim().toLowerCase());
+  }
+
   @override
   void initState() {
     super.initState();
@@ -74,7 +79,7 @@ class _EstadoRecuperarCuentaScreen extends State<RecuperarCuentaScreen> {
   }
 
   /// Registra el caso en soporte_cuentas/{id} vinculándolo al documento de
-  /// identidad del usuario para su validación en la colección usuarios.
+  /// identidad del usuario para su revisión administrativa.
   Future<void> _enviarSolicitud() async {
     if (!_formKey.currentState!.validate()) return;
 
@@ -83,9 +88,6 @@ class _EstadoRecuperarCuentaScreen extends State<RecuperarCuentaScreen> {
 
     final String problemaSeleccionado =
         _tiposProblema[_indiceProblemaSeleccionado]['titulo'] as String;
-
-    String radicado =
-        'TIC-${DateTime.now().millisecondsSinceEpoch.toString().substring(7)}';
 
     try {
       final DocumentReference docRef = await FirebaseFirestore.instance
@@ -103,15 +105,38 @@ class _EstadoRecuperarCuentaScreen extends State<RecuperarCuentaScreen> {
             'estado': 'pendiente',
             'fechaSolicitud': FieldValue.serverTimestamp(),
           });
-      radicado = 'TIC-${docRef.id.substring(0, 6).toUpperCase()}';
-    } catch (e) {
-      debugPrint('Error registrando ticket en soporte_cuentas: $e');
+
+      final String radicado = 'TIC-${docRef.id.substring(0, 6).toUpperCase()}';
+
+      if (!mounted) return;
+      setState(() => _enviando = false);
+      _mostrarDialogoConfirmacion(radicado);
+    } on FirebaseException catch (e) {
+      if (!mounted) return;
+      setState(() => _enviando = false);
+      final String mensaje = e.code == 'permission-denied'
+          ? 'Permiso denegado en Firestore para soporte_cuentas. Revisa las reglas de seguridad.'
+          : 'No se pudo registrar la solicitud (${e.code}). Revisa tu conexión.';
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(
+          SnackBar(
+            content: Text(mensaje),
+            backgroundColor: const Color(0xFFB3261E),
+          ),
+        );
+    } catch (_) {
+      if (!mounted) return;
+      setState(() => _enviando = false);
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(
+          const SnackBar(
+            content: Text('Error al enviar la solicitud. Intenta de nuevo.'),
+            backgroundColor: Color(0xFFB3261E),
+          ),
+        );
     }
-
-    if (!mounted) return;
-    setState(() => _enviando = false);
-
-    _mostrarDialogoConfirmacion(radicado);
   }
 
   void _mostrarDialogoConfirmacion(String radicado) {
@@ -163,7 +188,7 @@ class _EstadoRecuperarCuentaScreen extends State<RecuperarCuentaScreen> {
             ),
             const SizedBox(height: 12),
             const Text(
-              'La Mesa de Ayuda TIC de la Universidad de la Amazonia revisará tu caso y te notificará al correo registrado.',
+              'Tu caso quedó registrado en la Mesa de Ayuda TIC. Te notificaremos al correo registrado una vez sea revisado.',
               textAlign: TextAlign.center,
               style: TextStyle(
                 fontSize: 12.5,
@@ -177,8 +202,7 @@ class _EstadoRecuperarCuentaScreen extends State<RecuperarCuentaScreen> {
               height: 48,
               child: ElevatedButton(
                 onPressed: () {
-                  Navigator.pop(dialogContext);
-                  Navigator.pop(context);
+                  Navigator.of(context).popUntil((route) => route.isFirst);
                 },
                 style: ElevatedButton.styleFrom(
                   backgroundColor: _colorPrimario,
@@ -376,7 +400,7 @@ class _EstadoRecuperarCuentaScreen extends State<RecuperarCuentaScreen> {
           ),
           const SizedBox(height: 12),
           const Text(
-            'Si presentas bloqueos de cuenta en la aplicación, no recibes los códigos de verificación o perdiste acceso a tu correo institucional vinculado, completa este formulario para asistencia directa con el equipo técnico.',
+            'Si presentas bloqueos de cuenta en la aplicación, no recibes los enlaces de verificación o perdiste acceso a tu correo institucional vinculado, completa este formulario para asistencia directa con el equipo técnico.',
             style: TextStyle(fontSize: 12, color: Colors.black54, height: 1.45),
           ),
         ],
@@ -458,6 +482,7 @@ class _EstadoRecuperarCuentaScreen extends State<RecuperarCuentaScreen> {
             TextFormField(
               controller: _correoInstitucionalCtrl,
               keyboardType: TextInputType.emailAddress,
+              autocorrect: false,
               style: const TextStyle(fontSize: 13.5, color: Colors.black87),
               decoration: _decoracionInput(
                 hint: 'j.cuellar@udla.edu.co',
@@ -466,7 +491,7 @@ class _EstadoRecuperarCuentaScreen extends State<RecuperarCuentaScreen> {
               validator: (valor) {
                 if (valor == null ||
                     valor.trim().isEmpty ||
-                    !valor.contains('@')) {
+                    !_esCorreoValido(valor)) {
                   return 'Ingresa un correo electrónico válido';
                 }
                 return null;
@@ -474,7 +499,7 @@ class _EstadoRecuperarCuentaScreen extends State<RecuperarCuentaScreen> {
             ),
             const SizedBox(height: 5),
             const Text(
-              '(O correo alternativo si aún no tienes cuenta institucional)',
+              '(O correo alternativo si aún no tienes acceso al institucional)',
               style: TextStyle(fontSize: 11, color: Colors.black54),
             ),
             const SizedBox(height: 16),
@@ -505,11 +530,20 @@ class _EstadoRecuperarCuentaScreen extends State<RecuperarCuentaScreen> {
             TextFormField(
               controller: _correoAlternoCtrl,
               keyboardType: TextInputType.emailAddress,
+              autocorrect: false,
               style: const TextStyle(fontSize: 13.5, color: Colors.black87),
               decoration: _decoracionInput(
                 hint: 'juan.cuellar@gmail.com',
                 icono: Icons.alternate_email,
               ),
+              validator: (valor) {
+                if (valor != null &&
+                    valor.trim().isNotEmpty &&
+                    !_esCorreoValido(valor)) {
+                  return 'Formato de correo alterno inválido';
+                }
+                return null;
+              },
             ),
             const SizedBox(height: 5),
             const Text(
@@ -751,7 +785,8 @@ class _EstadoRecuperarCuentaScreen extends State<RecuperarCuentaScreen> {
     return Column(
       children: [
         TextButton.icon(
-          onPressed: () => Navigator.pop(context),
+          onPressed: () =>
+              Navigator.of(context).popUntil((route) => route.isFirst),
           icon: Icon(Icons.arrow_back, size: 17, color: _colorPrimario),
           label: Text(
             'Volver al Inicio de Sesión',

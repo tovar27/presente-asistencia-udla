@@ -4,6 +4,7 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:qr_flutter/qr_flutter.dart';
 import 'package:flutter/services.dart';
 
+import 'gestionar_estudiantes.dart';
 import 'lista_manual.dart';
 
 import 'dart:async';
@@ -50,6 +51,7 @@ class _ActivarClaseState extends State<ActivarClase> {
   late CollectionReference _asistenciasRef;
 
   int _totalMatriculados = 0;
+  String _bloque = 'Bloque N/A';
   String _detallesSalonProfesor = "Cargando detalles...";
 
   @override
@@ -109,6 +111,7 @@ class _ActivarClaseState extends State<ActivarClase> {
       if (mounted) {
         setState(() {
           _totalMatriculados = total;
+          _bloque = bloque;
         });
       }
 
@@ -903,12 +906,99 @@ class _ActivarClaseState extends State<ActivarClase> {
                 ),
               ),
               const SizedBox(width: 8),
-              Text(
-                '$_totalMatriculados Matriculados',
-                style: const TextStyle(fontSize: 10, color: Colors.black54),
+              InkWell(
+                borderRadius: BorderRadius.circular(8),
+                onTap: _abrirGestionarEstudiantes,
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 6,
+                    vertical: 4,
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(
+                        '$_totalMatriculados Matriculados',
+                        style: const TextStyle(
+                          fontSize: 11,
+                          color: Colors.black54,
+                        ),
+                      ),
+                      const SizedBox(width: 6),
+                      Text(
+                        'Gestionar',
+                        style: TextStyle(
+                          fontSize: 11,
+                          fontWeight: FontWeight.bold,
+                          color: _colorPrimario,
+                        ),
+                      ),
+                      Icon(
+                        Icons.chevron_right,
+                        size: 15,
+                        color: _colorPrimario,
+                      ),
+                    ],
+                  ),
+                ),
               ),
             ],
           ),
+          if (_totalMatriculados == 0) ...[
+            const SizedBox(height: 12),
+            Container(
+              padding: const EdgeInsets.all(12),
+              decoration: BoxDecoration(
+                color: const Color(0xFFFEF3C7),
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(color: const Color(0xFFFDE68A)),
+              ),
+              child: Row(
+                children: [
+                  const Icon(
+                    Icons.person_add_alt_1_outlined,
+                    size: 18,
+                    color: Color(0xFFB45309),
+                  ),
+                  const SizedBox(width: 10),
+                  const Expanded(
+                    child: Text(
+                      'Aún no hay estudiantes inscritos en este curso.',
+                      style: TextStyle(
+                        fontSize: 11.5,
+                        fontWeight: FontWeight.w600,
+                        color: Color(0xFF92400E),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  TextButton(
+                    onPressed: _abrirGestionarEstudiantes,
+                    style: TextButton.styleFrom(
+                      backgroundColor: _colorPrimario,
+                      foregroundColor: Colors.white,
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 10,
+                        vertical: 6,
+                      ),
+                      minimumSize: Size.zero,
+                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(8),
+                      ),
+                    ),
+                    child: const Text(
+                      'Gestionar',
+                      style: TextStyle(
+                        fontSize: 11,
+                        fontWeight: FontWeight.bold,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
           const SizedBox(height: 16),
           ClipRRect(
             borderRadius: BorderRadius.circular(8),
@@ -1237,6 +1327,25 @@ class _ActivarClaseState extends State<ActivarClase> {
         ),
       ],
     );
+  }
+
+  Future<void> _abrirGestionarEstudiantes() async {
+    await Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (context) => GestionarEstudiantes(
+          cursoId: widget.cursoId,
+          nombreAsignatura: widget.titulo,
+          grupo: widget.grupo,
+          salon: widget.salon,
+          bloque: _bloque,
+          horario: widget.horario,
+        ),
+      ),
+    );
+    if (mounted) {
+      _cargarDatosCurso();
+    }
   }
 
   void _abrirListaManual() {

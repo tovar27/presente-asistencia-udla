@@ -1,6 +1,5 @@
-import 'dart:math';
-
 import 'package:flutter/material.dart';
+import 'package:firebase_auth/firebase_auth.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 
 import 'recuperar_clave_paso2.dart';
@@ -31,7 +30,22 @@ class _EstadoRecuperarClavePaso1 extends State<RecuperarClavePaso1> {
         .hasMatch(_controladorCorreo.text.trim().toLowerCase());
   }
 
-  Future<void> _enviarCodigo() async {
+  String _traducirErrorAuth(String codigo) {
+    switch (codigo) {
+      case 'invalid-email':
+        return 'El formato del correo no es válido.';
+      case 'user-not-found':
+        return 'No existe una cuenta activa con este correo.';
+      case 'too-many-requests':
+        return 'Demasiados intentos. Intenta de nuevo en unos minutos.';
+      case 'network-request-failed':
+        return 'Sin conexión a internet. Revisa tu red.';
+      default:
+        return 'No se pudo enviar el enlace ($codigo).';
+    }
+  }
+
+  Future<void> _enviarEnlaceRecuperacion() async {
     final String correoIngresado = _controladorCorreo.text.trim().toLowerCase();
 
     setState(() {
@@ -48,53 +62,53 @@ class _EstadoRecuperarClavePaso1 extends State<RecuperarClavePaso1> {
     setState(() => _cargando = true);
 
     try {
-      // Verifica existencia y rol antes de emitir el OTP en codigos_recuperacion.
-      final querySnapshot = await FirebaseFirestore.instance
-          .collection('usuarios')
-          .where('correo', isEqualTo: correoIngresado)
-          .limit(1)
-          .get();
+      // Validación opcional de rol en Firestore; si las reglas bloquean la
+      // lectura sin sesión (permission-denied), continuamos con Firebase Auth.
+      try {
+        final querySnapshot = await FirebaseFirestore.instance
+            .collection('usuarios')
+            .where('correo', isEqualTo: correoIngresado)
+            .limit(1)
+            .get();
 
-      if (!mounted) return;
+        if (!mounted) return;
 
-      if (querySnapshot.docs.isEmpty) {
-        setState(() {
-          _errorCorreo = 'Esta cuenta no existe en el sistema.';
-          _cargando = false;
-        });
-        _focoCorreo.requestFocus();
-        return;
-      }
-
-      final Map<String, dynamic> datosUsuario = querySnapshot.docs.first.data();
-      final String rolEnBaseDatos = (datosUsuario['rol'] as String?) ?? '';
-
-      if (rolEnBaseDatos != widget.rol) {
-        setState(() {
-          _errorCorreo = rolEnBaseDatos == 'estudiante'
-              ? 'Este correo pertenece a un estudiante. Regresa al inicio.'
-              : 'Este correo pertenece a un docente. Regresa al inicio.';
-          _cargando = false;
-        });
-        _focoCorreo.requestFocus();
-        return;
-      }
-
-      // OTP numérico de 6 dígitos con vigencia de 5 minutos validado en el Paso 2.
-      final String codigoGenerado = (Random().nextInt(900000) + 100000)
-          .toString();
-
-      await FirebaseFirestore.instance
-          .collection('codigos_recuperacion')
-          .doc(correoIngresado)
-          .set({
-            'codigo': codigoGenerado,
-            'rol': widget.rol,
-            'creadoEn': FieldValue.serverTimestamp(),
-            'expiraEn': Timestamp.fromDate(
-              DateTime.now().add(const Duration(minutes: 5)),
-            ),
+        if (querySnapshot.docs.isEmpty) {
+          setState(() {
+            _errorCorreo = 'Esta cuenta no existe en el sistema.';
+            _cargando = false;
           });
+          _focoCorreo.requestFocus();
+          return;
+        }
+
+        final Map<String, dynamic> datosUsuario = querySnapshot.docs.first
+            .data();
+        final String rolEnBaseDatos = (datosUsuario['rol'] as String?) ?? '';
+
+        if (rolEnBaseDatos != widget.rol) {
+          setState(() {
+            _errorCorreo = rolEnBaseDatos == 'estudiante'
+                ? 'Este correo pertenece a un estudiante. Regresa al inicio.'
+                : 'Este correo pertenece a un docente. Regresa al inicio.';
+            _cargando = false;
+          });
+          _focoCorreo.requestFocus();
+          return;
+        }
+      } on FirebaseException catch (e) {
+        if (e.code != 'permission-denied') {
+          rethrow;
+        }
+        debugPrint(
+          'Lectura previa en usuarios omitida por reglas de seguridad; enviando enlace por Firebase Auth.',
+        );
+      }
+
+      await FirebaseAuth.instance.setLanguageCode('es');
+      await FirebaseAuth.instance.sendPasswordResetEmail(
+        email: correoIngresado,
+      );
 
       if (!mounted) return;
       setState(() => _cargando = false);
@@ -106,13 +120,31 @@ class _EstadoRecuperarClavePaso1 extends State<RecuperarClavePaso1> {
               RecuperarClavePaso2(rol: widget.rol, correo: correoIngresado),
         ),
       );
-    } catch (_) {
+    } on FirebaseAuthException catch (e) {
       if (!mounted) return;
       setState(() => _cargando = false);
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Error al conectar con la base de datos.'),
-          backgroundColor: Color(0xFFB3261E),
+        SnackBar(
+          content: Text(_traducirErrorAuth(e.code)),
+          backgroundColor: const Color(0xFFB3261E),
+        ),
+      );
+    } on FirebaseException catch (e) {
+      if (!mounted) return;
+      setState(() => _cargando = false);
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('Error de base de datos (${e.code}). Revisa tu red.'),
+          backgroundColor: const Color(0xFFB3261E),
+        ),
+      );
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _cargando = false);
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('Error inesperado al recuperar contraseña: $e'),
+          backgroundColor: const Color(0xFFB3261E),
         ),
       );
     }
@@ -211,7 +243,7 @@ class _EstadoRecuperarClavePaso1 extends State<RecuperarClavePaso1> {
           mainAxisAlignment: MainAxisAlignment.spaceBetween,
           children: [
             Text(
-              'Paso 1 de 3: Identificación',
+              'Paso 1 de 2: Identificación',
               style: TextStyle(
                 color: _colorTema,
                 fontWeight: FontWeight.bold,
@@ -219,14 +251,14 @@ class _EstadoRecuperarClavePaso1 extends State<RecuperarClavePaso1> {
               ),
             ),
             const Text(
-              '33% completado',
+              '50% completado',
               style: TextStyle(color: Colors.black54, fontSize: 12),
             ),
           ],
         ),
         const SizedBox(height: 8),
         LinearProgressIndicator(
-          value: 0.33,
+          value: 0.5,
           backgroundColor: _colorTema.withValues(alpha: 0.1),
           valueColor: AlwaysStoppedAnimation<Color>(_colorTema),
           borderRadius: BorderRadius.circular(4),
@@ -269,7 +301,7 @@ class _EstadoRecuperarClavePaso1 extends State<RecuperarClavePaso1> {
                 ),
                 SizedBox(height: 6),
                 Text(
-                  'Ingresa tu correo institucional asignado para recibir un código de verificación y restablecer tu acceso a Presente.',
+                  'Ingresa tu correo institucional asignado para recibir un enlace seguro y restablecer tu acceso a Presente.',
                   style: TextStyle(
                     fontSize: 13,
                     color: Colors.black54,
@@ -454,7 +486,7 @@ class _EstadoRecuperarClavePaso1 extends State<RecuperarClavePaso1> {
             width: double.infinity,
             height: 54,
             child: ElevatedButton(
-              onPressed: _cargando ? null : _enviarCodigo,
+              onPressed: _cargando ? null : _enviarEnlaceRecuperacion,
               style: ElevatedButton.styleFrom(
                 backgroundColor: _colorTema,
                 foregroundColor: Colors.white,
@@ -478,7 +510,7 @@ class _EstadoRecuperarClavePaso1 extends State<RecuperarClavePaso1> {
                         mainAxisAlignment: MainAxisAlignment.center,
                         children: [
                           Text(
-                            'Enviar código de recuperación',
+                            'Enviar enlace de recuperación',
                             style: TextStyle(
                               fontSize: 15,
                               fontWeight: FontWeight.bold,
